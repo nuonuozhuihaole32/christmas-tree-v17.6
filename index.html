@@ -469,7 +469,98 @@ window.addEventListener('keydown', (e) => {
         function initThree() { const c=document.getElementById('canvas-container'); scene=new THREE.Scene(); scene.background=new THREE.Color(0x050f23); scene.fog=new THREE.FogExp2(0x050f23,0.009); camera=new THREE.PerspectiveCamera(48,window.innerWidth/window.innerHeight,0.1,1000); camera.position.set(0,2,CONFIG.camera.z); renderer=new THREE.WebGLRenderer({antialias:!IS_MOBILE,alpha:false,powerPreference:"high-performance"}); renderer.setSize(window.innerWidth,window.innerHeight); renderer.setPixelRatio(Math.min(window.devicePixelRatio,IS_MOBILE?1.6:2)); renderer.toneMapping=THREE.ReinhardToneMapping; renderer.toneMappingExposure=2.2; c.appendChild(renderer.domElement); mainGroup=new THREE.Group(); scene.add(mainGroup); }
 
         // The sky sits behind the scene. The ice shows a distorted mirror of the tree's light trail.
-        let auroraSky, silverTrail, iceReflection, treeStar;
+        let auroraSky, silverTrail, iceReflection, treeStar, wovenBranches, spiralGalaxy;
+
+
+        function createWovenBranches(height, radius) {
+            const positions = [], colors = [];
+            const white = new THREE.Color(0xeef6ff);
+            const strands = IS_MOBILE ? 390 : 690;
+            // Stagger the branch layers, then trace curved fibers through each layer.
+            for (let strand = 0; strand < strands; strand++) {
+                const layer = strand % 15;
+                const level = (layer + Math.random() * 0.82) / 15;
+                const span = radius * Math.pow(1 - level, 0.92) * (0.72 + Math.random() * 0.36);
+                const azimuth = Math.random() * Math.PI * 2;
+                const curl = (Math.random() - 0.5) * 2.75;
+                const phase = Math.random() * Math.PI * 2;
+                const rootY = height * (level - 0.5) + 1.2;
+                const intensity = 0.24 + Math.random() * 0.55;
+                const steps = 14;
+                let px, py, pz;
+                for (let step = 0; step <= steps; step++) {
+                    const t = step / steps;
+                    const angle = azimuth + curl * t * t + 0.17 * Math.sin(phase + t * 7);
+                    const r = span * (0.13 + 0.87 * t);
+                    const x = Math.cos(angle) * r;
+                    const y = rootY + span * (0.15 * Math.sin(t * Math.PI) - 0.19 * t) + 0.21 * Math.sin(phase + t * 11);
+                    const z = Math.sin(angle) * r;
+                    if (step) {
+                        positions.push(px, py, pz, x, y, z);
+                        const light = intensity * (0.66 + 0.34 * Math.sin(t * Math.PI));
+                        for (let end = 0; end < 2; end++) colors.push(white.r * light, white.g * light, white.b * light);
+                    }
+                    px = x; py = y; pz = z;
+                }
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            return new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
+                vertexColors: true, transparent: true, opacity: 0.52,
+                blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false
+            }));
+        }
+
+        function createSpiralGalaxy(floorY) {
+            const group = new THREE.Group();
+            group.position.y = floorY;
+            const count = IS_MOBILE ? 4600 : 8500;
+            const radius = IS_MOBILE ? 10.2 : 13;
+            const positions = new Float32Array(count * 3);
+            const colors = new Float32Array(count * 3);
+            const core = new THREE.Color(0xffedcf);
+            const arm = new THREE.Color(0xb8d9ff);
+            const edge = new THREE.Color(0x7c8cd8);
+            const tint = new THREE.Color();
+            for (let i = 0; i < count; i++) {
+                const isCore = i < count * 0.2;
+                const spread = Math.random() + Math.random() + Math.random() - 1.5;
+                const r = radius * (isCore ? 0.22 * Math.pow(Math.random(), 1.8) : 0.12 + 0.88 * Math.pow(Math.random(), 0.85));
+                const angle = isCore ? Math.random() * Math.PI * 2 : (i % 3) * Math.PI * 2 / 3 + r * 0.43 + spread * (0.19 + 0.34 * (1 - r / radius));
+                positions[i * 3] = Math.cos(angle) * r;
+                positions[i * 3 + 1] = (Math.random() - 0.5) * (isCore ? 0.6 : 0.29);
+                positions[i * 3 + 2] = Math.sin(angle) * r;
+                if (isCore) tint.copy(core);
+                else tint.copy(arm).lerp(edge, r / radius);
+                tint.multiplyScalar(isCore ? 0.52 + 0.48 * Math.random() : 0.30 + 0.52 * Math.random());
+                tint.toArray(colors, i * 3);
+            }
+            const textureCanvas = document.createElement('canvas');
+            textureCanvas.width = textureCanvas.height = 64;
+            const ctx = textureCanvas.getContext('2d');
+            const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+            gradient.addColorStop(0, '#fff');
+            gradient.addColorStop(0.26, 'rgba(255,255,255,.82)');
+            gradient.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, 64, 64);
+            const map = new THREE.CanvasTexture(textureCanvas);
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+            const stars = new THREE.Points(geometry, new THREE.PointsMaterial({
+                vertexColors: true, map, size: 0.15, opacity: 0.73, transparent: true,
+                depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false
+            }));
+            stars.name = 'Spiral galaxy arms';
+            const glow = new THREE.Sprite(new THREE.SpriteMaterial({map, color: 0xffdfad,
+                transparent: true, opacity: 0.38, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false}));
+            glow.scale.set(6.0, 1.55, 1);
+            glow.position.y = 0.06;
+            group.add(stars, glow);
+            return group;
+        }
 
         function createAuroraScene() {
             const skyMaterial = new THREE.ShaderMaterial({
@@ -535,15 +626,15 @@ window.addEventListener('keydown', (e) => {
             auroraSky.renderOrder = -100;
             scene.add(auroraSky);
 
-            const count = IS_MOBILE ? 3700 : 7200;
+            const count = IS_MOBILE ? 4700 : 9000;
             const height = CONFIG.particles.treeHeight;
             const radius = CONFIG.particles.treeRadius;
             const positions = new Float32Array(count * 3);
             const brightness = new Float32Array(count);
             for (let i = 0; i < count; i++) {
                 const h = Math.pow(Math.random(), 1.34);
-                const strand = i % 5 !== 0;
-                const angle = strand ? h * Math.PI * 18 + (Math.random() - 0.5) * 0.32 : Math.random() * Math.PI * 2;
+                const strand = i % 3 === 0;
+                const angle = strand ? h * Math.PI * 17 + (Math.random() - 0.5) * 0.66 : Math.random() * Math.PI * 2;
                 const r = radius * (1 - h) * (strand ? 1.0 + 0.055 * Math.random() : 0.4 + Math.random() * 0.64);
                 positions[i * 3] = Math.cos(angle) * r;
                 positions[i * 3 + 1] = height * (h - 0.5) + (Math.random() - 0.5) * 0.52;
@@ -598,7 +689,10 @@ window.addEventListener('keydown', (e) => {
             silverTrail = new THREE.Points(geometry, lightMaterial(false));
             iceReflection = new THREE.Points(geometry, lightMaterial(true));
             iceReflection.frustumCulled = false;
-            mainGroup.add(silverTrail, iceReflection);
+            wovenBranches = createWovenBranches(height, radius);
+            mainGroup.add(silverTrail, iceReflection, wovenBranches);
+            spiralGalaxy = createSpiralGalaxy(-height * 0.5 - 1.2);
+            scene.add(spiralGalaxy);
 
             const flare = document.createElement('canvas');
             flare.width = flare.height = 256;
@@ -636,7 +730,10 @@ window.addEventListener('keydown', (e) => {
             auroraSky.material.uniforms.time.value = time;
             const assembled = STATE.mode === 'TREE';
             silverTrail.visible = iceReflection.visible = treeStar.visible = assembled;
+            wovenBranches.visible = spiralGalaxy.visible = assembled;
             if (!assembled) return;
+            wovenBranches.rotation.y = time * 0.12;
+            spiralGalaxy.rotation.y = -time * 0.095;
             silverTrail.rotation.y = iceReflection.rotation.y = time * 0.23;
             silverTrail.material.uniforms.time.value = iceReflection.material.uniforms.time.value = time;
             treeStar.material.opacity = 0.83 + 0.17 * Math.sin(time * 2.65);
@@ -728,7 +825,7 @@ window.addEventListener('keydown', (e) => {
             g.add(outline); g.userData.aimOutline = outline;
             const s=0.8; g.scale.set(s,s,s); photoMeshGroup.add(g); const pt=new Particle(g,'PHOTO',false); pt.photoId=id; pt.texture=t; particleSystem.push(pt);
         }
-        window.applyParticleSettings=()=>{const ph=particleSystem.filter(p=>p.type==='PHOTO');const tr=[];mainGroup.children.forEach(c=>{if(c!==photoMeshGroup)tr.push(c)});tr.forEach(c=>mainGroup.remove(c));particleSystem=[...ph];CONFIG.particles.count=parseInt(document.getElementById('slider-tree').value);CONFIG.particles.dustCount=parseInt(document.getElementById('slider-dust').value);createParticles();createDust();createSnow();};
+        window.applyParticleSettings=()=>{const ph=particleSystem.filter(p=>p.type==='PHOTO');const tr=[];mainGroup.children.forEach(c=>{if(![photoMeshGroup,silverTrail,iceReflection,treeStar,wovenBranches].includes(c))tr.push(c)});tr.forEach(c=>mainGroup.remove(c));particleSystem=[...ph];CONFIG.particles.count=parseInt(document.getElementById('slider-tree').value);CONFIG.particles.dustCount=parseInt(document.getElementById('slider-dust').value);createParticles();createDust();createSnow();};
 
         // ---------- 摄像头 / 手势：带可见状态与重试 ----------
         let CAM_STATE = 'idle', camStream = null, camStarting = false;
@@ -926,7 +1023,10 @@ if(manualRotateState.x!==0||manualRotateState.y!==0){const s=CONFIG.interaction.
             else{if(STATE.mode==='TREE'){STATE.rotation.y+=0.3*dt;STATE.rotation.x+=(0-STATE.rotation.x)*2.0*dt;}else if(STATE.mode==='SCATTER'&&!handAimReady) STATE.rotation.y+=0.1*dt;}
             
             mainGroup.rotation.y=STATE.rotation.y;mainGroup.rotation.x=STATE.rotation.x;
-            particleSystem.forEach(p=>p.update(dt,STATE.mode,STATE.focusTarget));
+            particleSystem.forEach(p => {
+                p.mesh.visible = STATE.mode !== 'TREE' || p.type === 'PHOTO';
+                p.update(dt, STATE.mode, STATE.focusTarget);
+            });
             updateAuroraScene(et);
             composer.render();
         }
