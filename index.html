@@ -543,15 +543,15 @@ window.addEventListener('keydown', (e) => {
             const tint = new THREE.Color();
             for (let i = 0; i < count; i++) {
                 const isCore = i < count * 0.13;
-                const isDust = i > count * 0.69;
+                const isDust = i > count * 0.75;
                 const spread = Math.random() + Math.random() + Math.random() - 1.5;
                 const r = radius * (isCore ? 0.31 * Math.pow(Math.random(), 1.6) : 0.055 + 0.945 * Math.pow(Math.random(), 1.05));
-                const angle = isCore || isDust ? Math.random() * Math.PI * 2 : (i % 3) * Math.PI * 2 / 3 + 5.9 * (r / radius) + spread * (0.24 + 0.42 * (1 - r / radius));
+                const angle = isCore || isDust ? Math.random() * Math.PI * 2 : (i % 3) * Math.PI * 2 / 3 + 5.9 * (r / radius) + spread * (0.18 + 0.32 * (1 - r / radius));
                 positions[i * 3] = Math.cos(angle) * r;
                 positions[i * 3 + 1] = (Math.random() - 0.5) * (isCore ? 0.6 : 0.29);
                 positions[i * 3 + 2] = Math.sin(angle) * r;
                 if (isCore) tint.copy(core);
-                else tint.copy(arm).lerp(edge, r / radius);
+                else tint.copy(arm).lerp(edge, r / radius).lerp(core, 0.26 * (1 - r / radius));
                 tint.multiplyScalar(isCore ? 0.58 + 0.42 * Math.random() : (isDust ? 0.22 : 0.62) * (0.6 + 0.7 * Math.random()));
                 tint.toArray(colors, i * 3);
             }
@@ -661,10 +661,10 @@ window.addEventListener('keydown', (e) => {
                 positions[i * 3 + 2] = Math.sin(angle) * r;
                 brightness[i] = (strand ? 0.52 : 0.23) + Math.random() * 0.52;
                 // The same tree lights fan into a low, rotating nebula around the photos.
-                const spreadAngle = angle + h * 3.2;
-                const distance = (IS_MOBILE ? 15 : 24) * (0.22 + 0.78 * Math.sqrt(Math.random()));
+                const distance = (IS_MOBILE ? 15 : 24) * (0.17 + 0.83 * Math.sqrt(Math.random()));
+                const spreadAngle = i % 4 === 0 ? angle : (i % 3) * Math.PI * 2 / 3 + distance * 0.29 + (Math.random() - 0.5) * 1.15;
                 scattered[i * 3] = Math.cos(spreadAngle) * distance;
-                scattered[i * 3 + 1] = (h - 0.5) * height * (0.36 + Math.random() * 0.53);
+                scattered[i * 3 + 1] = (h - 0.5) * height * (0.20 + 0.48 * (1 - Math.min(distance / 25, 0.82))) + Math.sin(spreadAngle) * distance * 0.13;
                 scattered[i * 3 + 2] = Math.sin(spreadAngle) * distance * 0.60;
             }
             const geometry = new THREE.BufferGeometry();
@@ -827,6 +827,7 @@ window.addEventListener('keydown', (e) => {
                 let tg=this.posTree; if(mode==='SCATTER')tg=this.posScatter; else if(mode==='FOCUS'){if(this.mesh===ft){const off = camera.localToWorld(new THREE.Vector3(0, 0, camera.aspect < 0.8 ? -16 : -12)); tg = mainGroup.worldToLocal(off);}else tg=this.posScatter;}
                 const ls=(mode==='FOCUS'&&this.mesh===ft)?8.0:4.0; this.mesh.position.lerp(tg,ls*dt);
                 if(mode==='SCATTER'){this.mesh.rotation.x+=this.spinSpeed.x*dt;this.mesh.rotation.y+=this.spinSpeed.y*dt;this.mesh.rotation.z+=this.spinSpeed.z*dt;}else if(mode==='TREE'){this.mesh.rotation.x=THREE.MathUtils.lerp(this.mesh.rotation.x,0,dt);this.mesh.rotation.z=THREE.MathUtils.lerp(this.mesh.rotation.z,0,dt);this.mesh.rotation.y+=0.5*dt;}
+                if (mode === 'SCATTER' && this.type === 'PHOTO') this.mesh.lookAt(camera.position);
                 if(mode==='FOCUS'&&this.mesh===ft){this.mesh.lookAt(camera.position);if(STATE.focusType===1)this.mesh.rotateZ(0.38);if(STATE.focusType===2)this.mesh.rotateZ(-0.15);if(STATE.focusType===3)this.mesh.rotateX(-0.4);}
                 let s=this.baseScale;if(this.isDust){s=this.baseScale*(0.8+0.4*Math.sin(clock.elapsedTime*4+this.mesh.id));if(mode==='TREE')s=0;}else if(mode==='SCATTER'&&this.type==='PHOTO')s=this.baseScale*2.5;else if(mode==='FOCUS'){if(this.mesh===ft){if(STATE.focusType===2)s=3.5;else if(STATE.focusType===3)s=4.8;else s=3.0;}else s=this.baseScale*0.8;}this.mesh.scale.lerp(new THREE.Vector3(s,s,s),6*dt);
             }
@@ -868,7 +869,7 @@ window.addEventListener('keydown', (e) => {
         }
         function addPhotoToScene(t,id,imgObj){
             const aspect=imgObj.width/imgObj.height; let w=1.2,h=1.2; if(aspect>1)h=w/aspect; else w=h*aspect;
-            const fg=new THREE.BoxGeometry(w+0.2,h+0.2,0.05); const fm=new THREE.MeshStandardMaterial({color:0xbfa06a,metalness:0.35,roughness:0.6,envMapIntensity:0.35,toneMapped:true}); const f=new THREE.Mesh(fg,fm); const pg=new THREE.PlaneGeometry(w,h); const pm=new THREE.MeshBasicMaterial({map:t,toneMapped:false}); pm.color.setRGB(0.85,0.85,0.85); const p=new THREE.Mesh(pg,pm); p.position.z=0.04; const g=new THREE.Group(); g.add(f); g.add(p);
+            const fg=new THREE.BoxGeometry(w+0.2,h+0.2,0.05); const fm=new THREE.MeshStandardMaterial({color:0xa6c9ed,metalness:0.35,roughness:0.6,envMapIntensity:0.35,toneMapped:true}); const f=new THREE.Mesh(fg,fm); const pg=new THREE.PlaneGeometry(w,h); const pm=new THREE.MeshBasicMaterial({map:t,toneMapped:false}); pm.color.setRGB(0.85,0.85,0.85); const p=new THREE.Mesh(pg,pm); p.position.z=0.04; const g=new THREE.Group(); g.add(f); g.add(p);
             const outline = new THREE.LineSegments(new THREE.EdgesGeometry(fg), new THREE.LineBasicMaterial({color:0x85ffda, depthTest:false, toneMapped:false}));
             outline.scale.setScalar(1.08); outline.renderOrder = 20; outline.visible = false;
             g.add(outline); g.userData.aimOutline = outline;
