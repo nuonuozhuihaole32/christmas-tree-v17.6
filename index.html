@@ -225,7 +225,7 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
         function loadMusicFromDB(){if(EXPORTED_DATA && EXPORTED_DATA.music) return Promise.resolve(dataURLtoBlob(EXPORTED_DATA.music)); if(!db)return Promise.resolve(null);return new Promise(r=>{db.transaction('music',"readonly").objectStore('music').get('bgm').onsuccess=e=>r(e.target.result?e.target.result.data:null)});}
         function dataURLtoBlob(dataurl) { var arr = dataurl.split(','), mime = arr[0].match(/:(.*?);/)[1], bstr = atob(arr[1]), n = bstr.length, u8arr = new Uint8Array(n); while(n--){ u8arr[n] = bstr.charCodeAt(n); } return new Blob([u8arr], {type:mime}); }
 
-        let scene, camera, renderer, composer, mainGroup, particleSystem=[], photoMeshGroup=new THREE.Group(), snowInstancedMesh, snowDummy=new THREE.Object3D(), snowData=[], clock=new THREE.Clock(), handLandmarker, videoElement, caneTexture, bgmAudio=new Audio(); bgmAudio.loop=true; let isMusicPlaying=false;
+        let scene, camera, renderer, composer, mainGroup, particleSystem=[], photoMeshGroup=new THREE.Group(), snowInstancedMesh, snowDummy=new THREE.Object3D(), snowData=[], clock=new THREE.Clock(), handLandmarker, videoElement, bgmAudio=new Audio(); bgmAudio.loop=true; let isMusicPlaying=false;
 
         async function init() {
             if (EXPORTED_DATA) {
@@ -234,7 +234,7 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
                 setTimeout(() => applyTextConfig(EXPORTED_DATA.text.fontKey, EXPORTED_DATA.text.line1, EXPORTED_DATA.text.line2, EXPORTED_DATA.text.size, EXPORTED_DATA.text.color), 100);
             }
 
-            initThree(); createAuroraScene(); setupEnvironment(); setupLights(); createTextures(); createParticles(); createDust(); createSnow(); createDefaultPhotos(); setupPostProcessing(); setupEvents(); bindPhotoTaps(); animate();
+            initThree(); createAuroraScene(); setupEnvironment(); setupLights(); mainGroup.add(photoMeshGroup); createDust(); createSnow(); createDefaultPhotos(); setupPostProcessing(); setupEvents(); bindPhotoTaps(); animate();
             
             const loader = document.getElementById('loader');
             if(loader) { loader.style.opacity = 0; setTimeout(() => loader.remove(), 500); }
@@ -469,24 +469,25 @@ window.addEventListener('keydown', (e) => {
         function initThree() { const c=document.getElementById('canvas-container'); scene=new THREE.Scene(); scene.background=new THREE.Color(0x050f23); scene.fog=new THREE.FogExp2(0x050f23,0.009); camera=new THREE.PerspectiveCamera(48,window.innerWidth/window.innerHeight,0.1,1000); camera.position.set(0,2,CONFIG.camera.z); renderer=new THREE.WebGLRenderer({antialias:!IS_MOBILE,alpha:false,powerPreference:"high-performance"}); renderer.setSize(window.innerWidth,window.innerHeight); renderer.setPixelRatio(Math.min(window.devicePixelRatio,IS_MOBILE?1.6:2)); renderer.toneMapping=THREE.ReinhardToneMapping; renderer.toneMappingExposure=2.2; c.appendChild(renderer.domElement); mainGroup=new THREE.Group(); scene.add(mainGroup); }
 
         // The sky sits behind the scene. The ice shows a distorted mirror of the tree's light trail.
-        let auroraSky, silverTrail, iceReflection, treeStar, wovenBranches, spiralGalaxy;
+        let auroraSky, silverTrail, iceReflection, treeStar, wovenBranches, spiralGalaxy, treeOrnaments;
+        let treeSpread = 0;
 
 
         function createWovenBranches(height, radius) {
             const positions = [], colors = [];
             const white = new THREE.Color(0xeef6ff);
-            const strands = IS_MOBILE ? 390 : 690;
+            const strands = IS_MOBILE ? 580 : 1040;
             // Stagger the branch layers, then trace curved fibers through each layer.
             for (let strand = 0; strand < strands; strand++) {
-                const layer = strand % 15;
-                const level = (layer + Math.random() * 0.82) / 15;
+                const layer = strand % 21;
+                const level = (layer + Math.random() * 0.76) / 21;
                 const span = radius * Math.pow(1 - level, 0.92) * (0.72 + Math.random() * 0.36);
                 const azimuth = Math.random() * Math.PI * 2;
-                const curl = (Math.random() - 0.5) * 2.75;
+                const curl = (Math.random() - 0.5) * 1.85;
                 const phase = Math.random() * Math.PI * 2;
                 const rootY = height * (level - 0.5) + 1.2;
                 const intensity = 0.24 + Math.random() * 0.55;
-                const steps = 14;
+                const steps = 18;
                 let px, py, pz;
                 for (let step = 0; step <= steps; step++) {
                     const t = step / steps;
@@ -497,8 +498,22 @@ window.addEventListener('keydown', (e) => {
                     const z = Math.sin(angle) * r;
                     if (step) {
                         positions.push(px, py, pz, x, y, z);
-                        const light = intensity * (0.66 + 0.34 * Math.sin(t * Math.PI));
+                        const light = intensity * (0.42 + 0.58 * Math.sin(t * Math.PI));
                         for (let end = 0; end < 2; end++) colors.push(white.r * light, white.g * light, white.b * light);
+                        if (step % 3 === 0 && t > 0.35) {
+                            const side = step % 2 === 0 ? 1 : -1;
+                            const twigLength = 0.17 + span * 0.105 * (1 - t * 0.68);
+                            const branchAngle = angle + side * 0.77;
+                            const tx = Math.cos(branchAngle) * twigLength;
+                            const tz = Math.sin(branchAngle) * twigLength;
+                            const bend = y - twigLength * 0.18;
+                            positions.push(x, y, z, x + tx * 0.48, bend, z + tz * 0.48,
+                                           x + tx * 0.48, bend, z + tz * 0.48, x + tx, bend + twigLength * 0.27, z + tz);
+                            for (let end = 0; end < 4; end++) {
+                                const glow = light * (end === 3 ? 0.33 : 0.65);
+                                colors.push(white.r * glow, white.g * glow, white.b * glow);
+                            }
+                        }
                     }
                     px = x; py = y; pz = z;
                 }
@@ -513,10 +528,13 @@ window.addEventListener('keydown', (e) => {
         }
 
         function createSpiralGalaxy(floorY) {
+            const platform = new THREE.Group();
+            platform.position.y = floorY;
+            platform.rotation.x = 0.19;
             const group = new THREE.Group();
-            group.position.y = floorY;
-            const count = IS_MOBILE ? 4600 : 8500;
-            const radius = IS_MOBILE ? 10.2 : 13;
+            platform.add(group);
+            const count = IS_MOBILE ? 10500 : 19000;
+            const radius = IS_MOBILE ? 11.3 : 14.8;
             const positions = new Float32Array(count * 3);
             const colors = new Float32Array(count * 3);
             const core = new THREE.Color(0xffedcf);
@@ -524,16 +542,17 @@ window.addEventListener('keydown', (e) => {
             const edge = new THREE.Color(0x7c8cd8);
             const tint = new THREE.Color();
             for (let i = 0; i < count; i++) {
-                const isCore = i < count * 0.2;
+                const isCore = i < count * 0.13;
+                const isDust = i > count * 0.69;
                 const spread = Math.random() + Math.random() + Math.random() - 1.5;
-                const r = radius * (isCore ? 0.22 * Math.pow(Math.random(), 1.8) : 0.12 + 0.88 * Math.pow(Math.random(), 0.85));
-                const angle = isCore ? Math.random() * Math.PI * 2 : (i % 3) * Math.PI * 2 / 3 + r * 0.43 + spread * (0.19 + 0.34 * (1 - r / radius));
+                const r = radius * (isCore ? 0.31 * Math.pow(Math.random(), 1.6) : 0.055 + 0.945 * Math.pow(Math.random(), 1.05));
+                const angle = isCore || isDust ? Math.random() * Math.PI * 2 : (i % 3) * Math.PI * 2 / 3 + 5.9 * (r / radius) + spread * (0.24 + 0.42 * (1 - r / radius));
                 positions[i * 3] = Math.cos(angle) * r;
                 positions[i * 3 + 1] = (Math.random() - 0.5) * (isCore ? 0.6 : 0.29);
                 positions[i * 3 + 2] = Math.sin(angle) * r;
                 if (isCore) tint.copy(core);
                 else tint.copy(arm).lerp(edge, r / radius);
-                tint.multiplyScalar(isCore ? 0.52 + 0.48 * Math.random() : 0.30 + 0.52 * Math.random());
+                tint.multiplyScalar(isCore ? 0.58 + 0.42 * Math.random() : (isDust ? 0.22 : 0.62) * (0.6 + 0.7 * Math.random()));
                 tint.toArray(colors, i * 3);
             }
             const textureCanvas = document.createElement('canvas');
@@ -550,7 +569,7 @@ window.addEventListener('keydown', (e) => {
             geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
             geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
             const stars = new THREE.Points(geometry, new THREE.PointsMaterial({
-                vertexColors: true, map, size: 0.15, opacity: 0.73, transparent: true,
+                vertexColors: true, map, size: 0.19, opacity: 0.87, transparent: true,
                 depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false
             }));
             stars.name = 'Spiral galaxy arms';
@@ -559,7 +578,7 @@ window.addEventListener('keydown', (e) => {
             glow.scale.set(6.0, 1.55, 1);
             glow.position.y = 0.06;
             group.add(stars, glow);
-            return group;
+            return platform;
         }
 
         function createAuroraScene() {
@@ -626,11 +645,12 @@ window.addEventListener('keydown', (e) => {
             auroraSky.renderOrder = -100;
             scene.add(auroraSky);
 
-            const count = IS_MOBILE ? 4700 : 9000;
+            const count = IS_MOBILE ? 8200 : 14600;
             const height = CONFIG.particles.treeHeight;
             const radius = CONFIG.particles.treeRadius;
             const positions = new Float32Array(count * 3);
             const brightness = new Float32Array(count);
+            const scattered = new Float32Array(count * 3);
             for (let i = 0; i < count; i++) {
                 const h = Math.pow(Math.random(), 1.34);
                 const strand = i % 3 === 0;
@@ -640,15 +660,24 @@ window.addEventListener('keydown', (e) => {
                 positions[i * 3 + 1] = height * (h - 0.5) + (Math.random() - 0.5) * 0.52;
                 positions[i * 3 + 2] = Math.sin(angle) * r;
                 brightness[i] = (strand ? 0.52 : 0.23) + Math.random() * 0.52;
+                // The same tree lights fan into a low, rotating nebula around the photos.
+                const spreadAngle = angle + h * 3.2;
+                const distance = (IS_MOBILE ? 15 : 24) * (0.22 + 0.78 * Math.sqrt(Math.random()));
+                scattered[i * 3] = Math.cos(spreadAngle) * distance;
+                scattered[i * 3 + 1] = (h - 0.5) * height * (0.36 + Math.random() * 0.53);
+                scattered[i * 3 + 2] = Math.sin(spreadAngle) * distance * 0.60;
             }
             const geometry = new THREE.BufferGeometry();
             geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
             geometry.setAttribute('brightness', new THREE.BufferAttribute(brightness, 1));
+            geometry.setAttribute('scattered', new THREE.BufferAttribute(scattered, 3));
             function lightMaterial(reflected) {
                 return new THREE.ShaderMaterial({
                     uniforms: {
                         time: { value: 0 },
                         reflection: { value: reflected ? 1 : 0 },
+                        spread: { value: 0 },
+                        sceneGlow: { value: 1 },
                         floorY: { value: -height * 0.5 - 0.3 },
                         pointScale: { value: Math.min(window.devicePixelRatio || 1, 1.6) }
                     },
@@ -657,10 +686,11 @@ window.addEventListener('keydown', (e) => {
                     blending: THREE.AdditiveBlending,
                     vertexShader: `
                         attribute float brightness;
-                        uniform float time, reflection, floorY, pointScale;
+                        attribute vec3 scattered;
+                        uniform float time, reflection, floorY, pointScale, spread;
                         varying float light;
                         void main() {
-                            vec4 world = modelMatrix * vec4(position, 1.0);
+                            vec4 world = modelMatrix * vec4(mix(position, scattered, spread), 1.0);
                             light = brightness * (0.74 + 0.26 * sin(time * 2.8 + position.y * 8.0 + position.x * 12.0));
                             if (reflection > 0.5) {
                                 float height = max(0.0, world.y - floorY);
@@ -674,19 +704,20 @@ window.addEventListener('keydown', (e) => {
                         }
                     `,
                     fragmentShader: `
-                        uniform float reflection;
+                        uniform float reflection, sceneGlow;
                         varying float light;
                         void main() {
                             vec2 point = gl_PointCoord - 0.5;
                             point.y *= mix(1.0, 1.55, reflection);
                             float strength = 1.0 - smoothstep(0.03, 0.5, length(point));
-                            gl_FragColor = vec4(mix(vec3(0.71, 0.87, 1.0), vec3(0.27, 0.61, 0.85), reflection), strength * light);
+                            gl_FragColor = vec4(mix(vec3(0.71, 0.87, 1.0), vec3(0.27, 0.61, 0.85), reflection), strength * light * sceneGlow);
                             #include <colorspace_fragment>
                         }
                     `
                 });
             }
             silverTrail = new THREE.Points(geometry, lightMaterial(false));
+            silverTrail.frustumCulled = false;
             iceReflection = new THREE.Points(geometry, lightMaterial(true));
             iceReflection.frustumCulled = false;
             wovenBranches = createWovenBranches(height, radius);
@@ -724,26 +755,53 @@ window.addEventListener('keydown', (e) => {
             }));
             treeStar.position.y = height * 0.5 + 0.9;
             mainGroup.add(treeStar);
+            treeOrnaments = new THREE.Group();
+            const accents = [0xffd696, 0xc6e7ff, 0xf9f5ff, 0xd9b9ff];
+            const ornamentCount = IS_MOBILE ? 40 : 66;
+            for (let i = 0; i < ornamentCount; i++) {
+                const h = 0.07 + 0.86 * (i / ornamentCount);
+                const angle = i * 2.39996;
+                const r = radius * Math.pow(1 - h, 0.94) * (0.82 + (i % 4) * 0.045);
+                const ornament = new THREE.Sprite(new THREE.SpriteMaterial({
+                    map: texture, color: accents[i % accents.length], transparent: true,
+                    depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false
+                }));
+                ornament.position.set(Math.cos(angle) * r, height * (h - 0.5), Math.sin(angle) * r);
+                ornament.scale.setScalar(i % 7 === 0 ? 1.42 : (0.62 + (i % 5) * 0.12));
+                treeOrnaments.add(ornament);
+            }
+            mainGroup.add(treeOrnaments);
         }
 
-        function updateAuroraScene(time) {
+        function updateAuroraScene(time, dt) {
             auroraSky.material.uniforms.time.value = time;
-            const assembled = STATE.mode === 'TREE';
-            silverTrail.visible = iceReflection.visible = treeStar.visible = assembled;
-            wovenBranches.visible = spiralGalaxy.visible = assembled;
-            if (!assembled) return;
-            wovenBranches.rotation.y = time * 0.12;
-            spiralGalaxy.rotation.y = -time * 0.095;
-            silverTrail.rotation.y = iceReflection.rotation.y = time * 0.23;
+            treeSpread = THREE.MathUtils.lerp(treeSpread, STATE.mode === 'TREE' ? 0 : 1, 1 - Math.exp(-5 * dt));
+            const assembled = 1 - treeSpread;
+            wovenBranches.material.opacity = 0.58 * assembled * assembled;
+            wovenBranches.visible = assembled > 0.03;
+            treeOrnaments.visible = treeStar.visible = assembled > 0.03;
+            iceReflection.visible = assembled > 0.05;
+            treeOrnaments.rotation.y = wovenBranches.rotation.y = time * 0.12;
+            spiralGalaxy.children[0].rotation.y = -time * 0.14;
+            const galaxy = spiralGalaxy.children[0];
+            galaxy.children[0].material.opacity = STATE.mode === 'FOCUS' ? 0.68 : 0.91;
+            silverTrail.rotation.y = iceReflection.rotation.y = time * 0.21;
             silverTrail.material.uniforms.time.value = iceReflection.material.uniforms.time.value = time;
-            treeStar.material.opacity = 0.83 + 0.17 * Math.sin(time * 2.65);
+            silverTrail.material.uniforms.spread.value = treeSpread;
+            silverTrail.material.uniforms.sceneGlow.value = 1 - treeSpread * (STATE.mode === 'FOCUS' ? 0.68 : 0.37);
+            iceReflection.material.uniforms.sceneGlow.value = assembled * 0.78;
+            const activePoints = Math.round(silverTrail.geometry.attributes.position.count * Math.min(1, CONFIG.particles.count / (IS_MOBILE ? 700 : 1500)));
+            if (silverTrail.geometry.drawRange.count !== activePoints) silverTrail.geometry.setDrawRange(0, activePoints);
+            treeOrnaments.children.forEach((ornament, i) => {
+                ornament.material.opacity = assembled * (0.69 + 0.30 * Math.sin(time * 2.1 + i * 1.27));
+            });
+            treeStar.material.opacity = assembled * (0.83 + 0.17 * Math.sin(time * 2.65));
             treeStar.scale.setScalar(5.2 + 0.32 * Math.sin(time * 2.65));
         }
 
         function setupEnvironment() { const p=new THREE.PMREMGenerator(renderer); scene.environment=p.fromScene(new RoomEnvironment(),0.04).texture; }
         function setupLights() { scene.add(new THREE.AmbientLight(0xffffff,0.6)); const i=new THREE.PointLight(0xb4dcff,2,20); i.position.set(0,5,0); mainGroup.add(i); const s1=new THREE.SpotLight(0xc0dfff,1200); s1.position.set(30,40,40); s1.angle=0.5; s1.penumbra=0.5; scene.add(s1); const s2=new THREE.SpotLight(0x6688ff,600); s2.position.set(-30,20,-30); scene.add(s2); const f=new THREE.DirectionalLight(0xe2f3ff,0.8); f.position.set(0,0,50); scene.add(f); }
         function setupPostProcessing() { const r=new RenderPass(scene,camera); const b=new UnrealBloomPass(new THREE.Vector2(window.innerWidth,window.innerHeight),1.5,0.4,0.85); b.threshold=0.86; b.strength=IS_MOBILE?0.42:0.55; b.radius=IS_MOBILE?0.32:0.4; composer=new EffectComposer(renderer); composer.addPass(r); composer.addPass(b); }
-        function createTextures() { const c=document.createElement('canvas'); c.width=128; c.height=128; const x=c.getContext('2d'); x.fillStyle='#ffffff'; x.fillRect(0,0,128,128); x.fillStyle='#880000'; x.beginPath(); for(let i=-128;i<256;i+=32){x.moveTo(i,0);x.lineTo(i+32,128);x.lineTo(i+16,128);x.lineTo(i-16,0);} x.fill(); caneTexture=new THREE.CanvasTexture(c); caneTexture.wrapS=caneTexture.wrapT=THREE.RepeatWrapping; caneTexture.repeat.set(3,3); }
 
         window.updateSnowSettings=()=> { CONFIG.snow.sizeBase=parseFloat(document.getElementById('slider-snow-size').value); CONFIG.snow.count=parseInt(document.getElementById('slider-snow-count').value); createSnow(); };
         window.updateSnowSpeed=(v)=> { CONFIG.snow.speed=parseFloat(v); };
@@ -774,16 +832,7 @@ window.addEventListener('keydown', (e) => {
             }
         }
 
-        function createParticles() {
-            const sg=new THREE.SphereGeometry(0.5,32,32); const bg=new THREE.BoxGeometry(0.55,0.55,0.55); const c=new THREE.CatmullRomCurve3([new THREE.Vector3(0,-0.5,0),new THREE.Vector3(0,0.3,0),new THREE.Vector3(0.1,0.5,0),new THREE.Vector3(0.3,0.4,0)]); const cg=new THREE.TubeGeometry(c,16,0.08,8,false);
-            const gm=new THREE.MeshStandardMaterial({color:CONFIG.colors.champagneGold,metalness:1,roughness:0.1,envMapIntensity:2,emissive:0x263d59,emissiveIntensity:0.3});
-            const grm=new THREE.MeshStandardMaterial({color:CONFIG.colors.deepGreen,metalness:0.2,roughness:0.8,emissive:0x101d36,emissiveIntensity:0.2});
-            const rm=new THREE.MeshPhysicalMaterial({color:CONFIG.colors.accentRed,metalness:0.3,roughness:0.2,clearcoat:1,emissive:0x231636});
-            const cm=new THREE.MeshStandardMaterial({map:caneTexture,roughness:0.4});
-            for(let i=0;i<CONFIG.particles.count;i++){const r=Math.random();let m,t;if(r<0.4){m=new THREE.Mesh(bg,grm);t='BOX';}else if(r<0.7){m=new THREE.Mesh(bg,gm);t='GOLD_BOX';}else if(r<0.92){m=new THREE.Mesh(sg,gm);t='GOLD_SPHERE';}else if(r<0.97){m=new THREE.Mesh(sg,rm);t='RED';}else{m=new THREE.Mesh(cg,cm);t='CANE';}const s=0.4+Math.random()*0.5;m.scale.set(s,s,s);m.rotation.set(Math.random()*6,Math.random()*6,Math.random()*6);mainGroup.add(m);particleSystem.push(new Particle(m,t,false));}
-            mainGroup.add(photoMeshGroup);
-        }
-        function createDust(){const g=new THREE.TetrahedronGeometry(0.08,0);const m=new THREE.MeshBasicMaterial({color:0xffeebb,transparent:true,opacity:0.8});for(let i=0;i<CONFIG.particles.dustCount;i++){const ms=new THREE.Mesh(g,m);ms.scale.setScalar(0.5+Math.random());mainGroup.add(ms);particleSystem.push(new Particle(ms,'DUST',true));}}
+        function createDust(){const g=new THREE.TetrahedronGeometry(0.08,0);const m=new THREE.MeshBasicMaterial({color:0xa3c7f2,transparent:true,opacity:0.42});for(let i=0;i<CONFIG.particles.dustCount;i++){const ms=new THREE.Mesh(g,m);ms.scale.setScalar(0.5+Math.random());mainGroup.add(ms);particleSystem.push(new Particle(ms,'DUST',true));}}
         function createDefaultPhotos(){const c=document.createElement('canvas');c.width=512;c.height=512;const x=c.getContext('2d');x.fillStyle='#050505';x.fillRect(0,0,512,512);x.strokeStyle='#eebb66';x.lineWidth=15;x.strokeRect(20,20,472,472);x.font='500 60px Times New Roman';x.fillStyle='#eebb66';x.textAlign='center';x.fillText("JOYEUX",256,230);x.fillText("NOEL",256,300);createPhotoTexture(c.toDataURL(),'default');}
         function createPhotoTexture(b,id){
             const img=new Image();
@@ -825,7 +874,7 @@ window.addEventListener('keydown', (e) => {
             g.add(outline); g.userData.aimOutline = outline;
             const s=0.8; g.scale.set(s,s,s); photoMeshGroup.add(g); const pt=new Particle(g,'PHOTO',false); pt.photoId=id; pt.texture=t; particleSystem.push(pt);
         }
-        window.applyParticleSettings=()=>{const ph=particleSystem.filter(p=>p.type==='PHOTO');const tr=[];mainGroup.children.forEach(c=>{if(![photoMeshGroup,silverTrail,iceReflection,treeStar,wovenBranches].includes(c))tr.push(c)});tr.forEach(c=>mainGroup.remove(c));particleSystem=[...ph];CONFIG.particles.count=parseInt(document.getElementById('slider-tree').value);CONFIG.particles.dustCount=parseInt(document.getElementById('slider-dust').value);createParticles();createDust();createSnow();};
+        window.applyParticleSettings=()=>{const ph=particleSystem.filter(p=>p.type==='PHOTO');const tr=[];mainGroup.children.forEach(c=>{if(![photoMeshGroup,silverTrail,iceReflection,treeStar,wovenBranches,treeOrnaments].includes(c))tr.push(c)});tr.forEach(c=>mainGroup.remove(c));particleSystem=[...ph];CONFIG.particles.count=parseInt(document.getElementById('slider-tree').value);CONFIG.particles.dustCount=parseInt(document.getElementById('slider-dust').value);createDust();createSnow();};
 
         // ---------- 摄像头 / 手势：带可见状态与重试 ----------
         let CAM_STATE = 'idle', camStream = null, camStarting = false;
@@ -1024,10 +1073,10 @@ if(manualRotateState.x!==0||manualRotateState.y!==0){const s=CONFIG.interaction.
             
             mainGroup.rotation.y=STATE.rotation.y;mainGroup.rotation.x=STATE.rotation.x;
             particleSystem.forEach(p => {
-                p.mesh.visible = STATE.mode !== 'TREE' || p.type === 'PHOTO';
+                p.mesh.visible = p.type === 'PHOTO' || (STATE.mode !== 'TREE' && p.isDust);
                 p.update(dt, STATE.mode, STATE.focusTarget);
             });
-            updateAuroraScene(et);
+            updateAuroraScene(et,dt);
             composer.render();
         }
         // ================= 移动端运行时 (v17.6.5-m) =================
