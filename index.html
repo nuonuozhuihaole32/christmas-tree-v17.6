@@ -285,6 +285,7 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
             markAimedPhoto(null);
             aimCursor.hidden = true;
             handAimReady = false;
+            photoLock = { target: null };
             STATE.mode = mode;
             STATE.focusTarget = null;
             refreshHint();
@@ -294,6 +295,7 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
         const handAim = new THREE.Vector2();
         const aimCursor = document.getElementById('hand-aim');
         let aimedPhoto = null;
+        let photoLock = { target: null };
         let handAimReady = false;
 
         function photoAt(point) {
@@ -312,16 +314,24 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
             aimCursor.classList.toggle('locked', !!photo);
         }
 
-        function updateHandAim(points, pose) {
+        function nextPhotoLock(lock, hit, now) {
+          if (hit && (hit === lock.target || !lock.target)) return {target:hit, seenAt:now, pending:null, since:now};
+          if (hit && lock.pending === hit && now - lock.since >= 110) return {target:hit, seenAt:now, pending:null, since:now};
+          const target = now - lock.seenAt < 480 ? lock.target : null;
+          return {target, seenAt:lock.seenAt, pending:hit, since:hit === lock.pending ? lock.since : now};
+        }
+
+        function updateHandAim(points, pose, now) {
             if (STATE.mode !== 'SCATTER' || pose === 'fist' || !points ||
                 !document.getElementById('delete-manager').classList.contains('hidden')) {
                 aimCursor.hidden = true;
                 handAimReady = false;
+                photoLock = { target: null };
                 markAimedPhoto(null);
                 return;
             }
-            // Preserve the highlighted target when the fingertips move together.
-            if (pose === 'pinch' && handAimReady) return;
+            // Freeze the last confirmed photo as the fingers start closing.
+            if ((pose === 'prepare' || pose === 'pinch') && aimedPhoto?.parent === photoMeshGroup) return;
             const x = THREE.MathUtils.clamp((0.5 - points[8].x) * 2.9, -0.96, 0.96);
             const y = THREE.MathUtils.clamp((0.5 - points[8].y) * 2.9, -0.96, 0.96);
             if (handAimReady) handAim.lerp(new THREE.Vector2(x, y), 0.48);
@@ -330,7 +340,9 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
             aimCursor.hidden = false;
             aimCursor.style.left = (handAim.x + 1) * 50 + '%';
             aimCursor.style.top = (1 - handAim.y) * 50 + '%';
-            markAimedPhoto(photoAt(handAim));
+            if (photoLock.target?.parent !== photoMeshGroup) photoLock = { target: null };
+            photoLock = nextPhotoLock(photoLock, photoAt(handAim), now);
+            markAimedPhoto(photoLock.target);
         }
 
         function focusPhoto(photo) {
@@ -819,7 +831,8 @@ window.addEventListener('keydown', (e) => {
           const extended = [8, 12, 16, 20].filter(tip => distance(0, tip) > distance(0, tip - 2) + 0.14 * palm).length;
           const gap = distance(4, 8) / palm;
           if (extended === 0) return 'fist';
-          if (gap < (pinching ? 0.52 : 0.36)) return 'pinch';
+          if (gap < (pinching ? 0.54 : 0.40)) return 'pinch';
+          if (gap < 0.65) return 'prepare';
           if (extended === 4 && gap > 0.56) return 'open';
           return '';
         }
@@ -832,7 +845,7 @@ window.addEventListener('keydown', (e) => {
             if (!points) {
                 if (now - lastHandFrame > 220) {
                     candidatePose = handledPose = '';
-                    updateHandAim(null, '');
+                    updateHandAim(null, '', now);
                 }
                 return;
             }
@@ -841,14 +854,14 @@ window.addEventListener('keydown', (e) => {
             STATE.hand.x = (points[9].x - 0.5) * 2;
             STATE.hand.y = (points[9].y - 0.5) * 2;
             const pose = classifyHand(points, (videoElement.videoWidth || 640) / (videoElement.videoHeight || 480), candidatePose === 'pinch');
-            updateHandAim(points, pose);
+            updateHandAim(points, pose, now);
             if (pose !== candidatePose) {
                 candidatePose = pose;
                 candidateSince = now;
                 return;
             }
             // Confirm a held pose once. Releasing a pinch keeps the selected photo open.
-            if (now - candidateSince < 95 || pose === handledPose) return;
+            if (now - candidateSince < (pose === 'pinch' ? 65 : 95) || pose === handledPose) return;
             handledPose = pose;
             if (pose === 'pinch' && STATE.mode === 'SCATTER') {
                 if (aimedPhoto?.parent === photoMeshGroup) focusPhoto(aimedPhoto);
