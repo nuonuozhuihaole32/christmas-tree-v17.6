@@ -200,7 +200,7 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
         const EXPORTED_DATA = null;
 
         let CONFIG = {
-            colors: { bg: 0x000000, champagneGold: 0xffd966, deepGreen: 0x03180a, accentRed: 0x990000 },
+            colors: { bg: 0x050f23, champagneGold: 0xc5e2ff, deepGreen: 0x254363, accentRed: 0x76649f },
             particles: { count: 1500, dustCount: 2500, treeHeight: 24, treeRadius: 8 },
             snow: { count: 1500, range: 70, speed: 3.5, sizeBase: 0.12, sizeVar: 0.1 }, 
             camera: { z: 50 },
@@ -230,7 +230,7 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
                 setTimeout(() => applyTextConfig(EXPORTED_DATA.text.fontKey, EXPORTED_DATA.text.line1, EXPORTED_DATA.text.line2, EXPORTED_DATA.text.size, EXPORTED_DATA.text.color), 100);
             }
 
-            initThree(); setupEnvironment(); setupLights(); createTextures(); createParticles(); createDust(); createSnow(); createDefaultPhotos(); setupPostProcessing(); setupEvents(); animate();
+            initThree(); createAuroraScene(); setupEnvironment(); setupLights(); createTextures(); createParticles(); createDust(); createSnow(); createDefaultPhotos(); setupPostProcessing(); setupEvents(); animate();
             
             const loader = document.getElementById('loader');
             if(loader) { loader.style.opacity = 0; setTimeout(() => loader.remove(), 500); }
@@ -366,9 +366,185 @@ window.addEventListener('keydown', (e) => {
             });
         }
 
-        function initThree() { const c=document.getElementById('canvas-container'); scene=new THREE.Scene(); scene.background=new THREE.Color(CONFIG.colors.bg); scene.fog=new THREE.FogExp2(CONFIG.colors.bg,0.01); camera=new THREE.PerspectiveCamera(42,window.innerWidth/window.innerHeight,0.1,1000); camera.position.set(0,2,CONFIG.camera.z); renderer=new THREE.WebGLRenderer({antialias:!IS_MOBILE,alpha:false,powerPreference:"high-performance"}); renderer.setSize(window.innerWidth,window.innerHeight); renderer.setPixelRatio(Math.min(window.devicePixelRatio,IS_MOBILE?1.6:2)); renderer.toneMapping=THREE.ReinhardToneMapping; renderer.toneMappingExposure=2.2; c.appendChild(renderer.domElement); mainGroup=new THREE.Group(); scene.add(mainGroup); }
+        function initThree() { const c=document.getElementById('canvas-container'); scene=new THREE.Scene(); scene.background=new THREE.Color(0x050f23); scene.fog=new THREE.FogExp2(0x050f23,0.009); camera=new THREE.PerspectiveCamera(48,window.innerWidth/window.innerHeight,0.1,1000); camera.position.set(0,2,CONFIG.camera.z); renderer=new THREE.WebGLRenderer({antialias:!IS_MOBILE,alpha:false,powerPreference:"high-performance"}); renderer.setSize(window.innerWidth,window.innerHeight); renderer.setPixelRatio(Math.min(window.devicePixelRatio,IS_MOBILE?1.6:2)); renderer.toneMapping=THREE.ReinhardToneMapping; renderer.toneMappingExposure=2.2; c.appendChild(renderer.domElement); mainGroup=new THREE.Group(); scene.add(mainGroup); }
+
+        // The sky sits behind the scene. The ice shows a distorted mirror of the tree's light trail.
+        let auroraSky, silverTrail, iceReflection, treeStar;
+
+        function createAuroraScene() {
+            const skyMaterial = new THREE.ShaderMaterial({
+                uniforms: { time: { value: 0 } },
+                depthTest: false,
+                depthWrite: false,
+                vertexShader: `
+                    varying vec2 screen;
+                    void main() {
+                        screen = uv;
+                        gl_Position = vec4(position.xy, 0.9999, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform float time;
+                    varying vec2 screen;
+                    float hash(vec2 p) {
+                        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+                    }
+                    vec3 aurora(float x, float y, float phase) {
+                        float t = time * 0.12;
+                        float fold = 0.71 + 0.10 * sin(x * 7.0 + phase + t)
+                                          + 0.052 * sin(x * 16.0 - phase - t * 0.8);
+                        float d = y - fold;
+                        float strands = 0.62 + 0.23 * sin(x * 133.0 + sin(x * 22.0 + t) * 4.0)
+                                             + 0.15 * sin(x * 223.0 - t * 2.0);
+                        float edge = exp(-abs(d) * 110.0);
+                        float curtain = exp(-abs(d - 0.018) * 24.0) * smoothstep(-0.06, 0.018, d);
+                        vec3 cyan = vec3(0.014, 0.29, 0.25);
+                        vec3 violet = vec3(0.20, 0.035, 0.31);
+                        vec3 tint = mix(cyan, violet, 0.5 + 0.5 * sin(x * 11.0 + phase + d * 24.0));
+                        return tint * strands * (edge * 0.70 + curtain * 0.58);
+                    }
+                    void main() {
+                        vec2 p = screen;
+                        float horizon = smoothstep(0.28, 0.43, p.y);
+                        vec3 sky = mix(vec3(0.012, 0.033, 0.064), vec3(0.003, 0.008, 0.027), horizon);
+                        vec2 grid = p * vec2(154.0, 99.0);
+                        vec2 cell = floor(grid);
+                        float seed = hash(cell);
+                        vec2 center = vec2(hash(cell + 9.3), hash(cell + 17.8)) * 0.58 + 0.21;
+                        float star = 1.0 - smoothstep(0.018, 0.15, length(fract(grid) - center));
+                        sky += vec3(0.31, 0.49, 0.75) * star * step(0.972, seed)
+                               * (0.62 + 0.38 * sin(time * 1.35 + seed * 190.0));
+                        sky += aurora(p.x, p.y, 0.0) + 0.54 * aurora(p.x, p.y + 0.095, 1.9);
+                        float hills = 0.273 + 0.024 * abs(sin(p.x * 17.0 + 0.6))
+                                            + 0.012 * abs(sin(p.x * 36.0));
+                        sky = mix(sky * 0.62, sky, smoothstep(hills - 0.005, hills + 0.001, p.y));
+
+                        float iceBlend = 1.0 - smoothstep(0.246, 0.278, p.y);
+                        float ripple = sin(188.0 * p.y + 2.5 * sin(p.x * 16.0) - time * 0.43);
+                        float iceGlow = exp(-6.8 * abs(p.x - 0.5));
+                        vec3 ice = vec3(0.006, 0.017, 0.039)
+                                 + vec3(0.020, 0.061, 0.088) * iceGlow * (0.58 + 0.42 * ripple);
+                        ice += aurora(p.x + 0.009 * ripple, 0.93 - 1.25 * p.y, 0.0) * 0.18;
+                        gl_FragColor = vec4(mix(sky, ice, iceBlend), 1.0);
+                        #include <colorspace_fragment>
+                    }
+                `
+            });
+            auroraSky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), skyMaterial);
+            auroraSky.frustumCulled = false;
+            auroraSky.renderOrder = -100;
+            scene.add(auroraSky);
+
+            const count = IS_MOBILE ? 3700 : 7200;
+            const height = CONFIG.particles.treeHeight;
+            const radius = CONFIG.particles.treeRadius;
+            const positions = new Float32Array(count * 3);
+            const brightness = new Float32Array(count);
+            for (let i = 0; i < count; i++) {
+                const h = Math.pow(Math.random(), 1.34);
+                const strand = i % 5 !== 0;
+                const angle = strand ? h * Math.PI * 18 + (Math.random() - 0.5) * 0.32 : Math.random() * Math.PI * 2;
+                const r = radius * (1 - h) * (strand ? 1.0 + 0.055 * Math.random() : 0.4 + Math.random() * 0.64);
+                positions[i * 3] = Math.cos(angle) * r;
+                positions[i * 3 + 1] = height * (h - 0.5) + (Math.random() - 0.5) * 0.52;
+                positions[i * 3 + 2] = Math.sin(angle) * r;
+                brightness[i] = (strand ? 0.52 : 0.23) + Math.random() * 0.52;
+            }
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('brightness', new THREE.BufferAttribute(brightness, 1));
+            function lightMaterial(reflected) {
+                return new THREE.ShaderMaterial({
+                    uniforms: {
+                        time: { value: 0 },
+                        reflection: { value: reflected ? 1 : 0 },
+                        floorY: { value: -height * 0.5 - 0.3 },
+                        pointScale: { value: Math.min(window.devicePixelRatio || 1, 1.6) }
+                    },
+                    transparent: true,
+                    depthWrite: false,
+                    blending: THREE.AdditiveBlending,
+                    vertexShader: `
+                        attribute float brightness;
+                        uniform float time, reflection, floorY, pointScale;
+                        varying float light;
+                        void main() {
+                            vec4 world = modelMatrix * vec4(position, 1.0);
+                            light = brightness * (0.74 + 0.26 * sin(time * 2.8 + position.y * 8.0 + position.x * 12.0));
+                            if (reflection > 0.5) {
+                                float height = max(0.0, world.y - floorY);
+                                world.y = floorY - height * 0.41;
+                                world.x += (0.08 + height * 0.025) * sin(world.y * 3.3 + time * 1.3);
+                                light *= 0.34 * exp(-height * 0.058);
+                            }
+                            vec4 view = viewMatrix * world;
+                            gl_Position = projectionMatrix * view;
+                            gl_PointSize = clamp((1.0 + brightness * 1.9) * pointScale * 49.0 / -view.z, 1.0, 5.5);
+                        }
+                    `,
+                    fragmentShader: `
+                        uniform float reflection;
+                        varying float light;
+                        void main() {
+                            vec2 point = gl_PointCoord - 0.5;
+                            point.y *= mix(1.0, 1.55, reflection);
+                            float strength = 1.0 - smoothstep(0.03, 0.5, length(point));
+                            gl_FragColor = vec4(mix(vec3(0.71, 0.87, 1.0), vec3(0.27, 0.61, 0.85), reflection), strength * light);
+                            #include <colorspace_fragment>
+                        }
+                    `
+                });
+            }
+            silverTrail = new THREE.Points(geometry, lightMaterial(false));
+            iceReflection = new THREE.Points(geometry, lightMaterial(true));
+            iceReflection.frustumCulled = false;
+            mainGroup.add(silverTrail, iceReflection);
+
+            const flare = document.createElement('canvas');
+            flare.width = flare.height = 256;
+            const ctx = flare.getContext('2d');
+            const glow = ctx.createRadialGradient(128, 128, 0, 128, 128, 120);
+            glow.addColorStop(0, '#fff');
+            glow.addColorStop(0.10, 'rgba(218,243,255,0.8)');
+            glow.addColorStop(0.36, 'rgba(117,192,255,0.25)');
+            glow.addColorStop(1, 'rgba(117,192,255,0)');
+            ctx.fillStyle = glow;
+            ctx.fillRect(0, 0, 256, 256);
+            ctx.fillStyle = '#effaff';
+            for (let i = 0; i < 8; i++) {
+                ctx.save();
+                ctx.translate(128, 128);
+                ctx.rotate(i * Math.PI / 4);
+                ctx.beginPath();
+                ctx.moveTo(-5, 0);
+                ctx.lineTo(0, i % 2 === 0 ? -82 : -38);
+                ctx.lineTo(5, 0);
+                ctx.fill();
+                ctx.restore();
+            }
+            const texture = new THREE.CanvasTexture(flare);
+            texture.colorSpace = THREE.SRGBColorSpace;
+            treeStar = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: texture, color: 0xe9f7ff, transparent: true,
+                depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false
+            }));
+            treeStar.position.y = height * 0.5 + 0.9;
+            mainGroup.add(treeStar);
+        }
+
+        function updateAuroraScene(time) {
+            auroraSky.material.uniforms.time.value = time;
+            const assembled = STATE.mode === 'TREE';
+            silverTrail.visible = iceReflection.visible = treeStar.visible = assembled;
+            if (!assembled) return;
+            silverTrail.rotation.y = iceReflection.rotation.y = time * 0.23;
+            silverTrail.material.uniforms.time.value = iceReflection.material.uniforms.time.value = time;
+            treeStar.material.opacity = 0.83 + 0.17 * Math.sin(time * 2.65);
+            treeStar.scale.setScalar(5.2 + 0.32 * Math.sin(time * 2.65));
+        }
+
         function setupEnvironment() { const p=new THREE.PMREMGenerator(renderer); scene.environment=p.fromScene(new RoomEnvironment(),0.04).texture; }
-        function setupLights() { scene.add(new THREE.AmbientLight(0xffffff,0.6)); const i=new THREE.PointLight(0xffaa00,2,20); i.position.set(0,5,0); mainGroup.add(i); const s1=new THREE.SpotLight(0xffcc66,1200); s1.position.set(30,40,40); s1.angle=0.5; s1.penumbra=0.5; scene.add(s1); const s2=new THREE.SpotLight(0x6688ff,600); s2.position.set(-30,20,-30); scene.add(s2); const f=new THREE.DirectionalLight(0xffeebb,0.8); f.position.set(0,0,50); scene.add(f); }
+        function setupLights() { scene.add(new THREE.AmbientLight(0xffffff,0.6)); const i=new THREE.PointLight(0xb4dcff,2,20); i.position.set(0,5,0); mainGroup.add(i); const s1=new THREE.SpotLight(0xc0dfff,1200); s1.position.set(30,40,40); s1.angle=0.5; s1.penumbra=0.5; scene.add(s1); const s2=new THREE.SpotLight(0x6688ff,600); s2.position.set(-30,20,-30); scene.add(s2); const f=new THREE.DirectionalLight(0xe2f3ff,0.8); f.position.set(0,0,50); scene.add(f); }
         function setupPostProcessing() { const r=new RenderPass(scene,camera); const b=new UnrealBloomPass(new THREE.Vector2(window.innerWidth,window.innerHeight),1.5,0.4,0.85); b.threshold=0.86; b.strength=IS_MOBILE?0.42:0.55; b.radius=IS_MOBILE?0.32:0.4; composer=new EffectComposer(renderer); composer.addPass(r); composer.addPass(b); }
         function createTextures() { const c=document.createElement('canvas'); c.width=128; c.height=128; const x=c.getContext('2d'); x.fillStyle='#ffffff'; x.fillRect(0,0,128,128); x.fillStyle='#880000'; x.beginPath(); for(let i=-128;i<256;i+=32){x.moveTo(i,0);x.lineTo(i+32,128);x.lineTo(i+16,128);x.lineTo(i-16,0);} x.fill(); caneTexture=new THREE.CanvasTexture(c); caneTexture.wrapS=caneTexture.wrapT=THREE.RepeatWrapping; caneTexture.repeat.set(3,3); }
 
@@ -403,12 +579,12 @@ window.addEventListener('keydown', (e) => {
 
         function createParticles() {
             const sg=new THREE.SphereGeometry(0.5,32,32); const bg=new THREE.BoxGeometry(0.55,0.55,0.55); const c=new THREE.CatmullRomCurve3([new THREE.Vector3(0,-0.5,0),new THREE.Vector3(0,0.3,0),new THREE.Vector3(0.1,0.5,0),new THREE.Vector3(0.3,0.4,0)]); const cg=new THREE.TubeGeometry(c,16,0.08,8,false);
-            const gm=new THREE.MeshStandardMaterial({color:CONFIG.colors.champagneGold,metalness:1,roughness:0.1,envMapIntensity:2,emissive:0x443300,emissiveIntensity:0.3});
-            const grm=new THREE.MeshStandardMaterial({color:CONFIG.colors.deepGreen,metalness:0.2,roughness:0.8,emissive:0x002200,emissiveIntensity:0.2});
-            const rm=new THREE.MeshPhysicalMaterial({color:CONFIG.colors.accentRed,metalness:0.3,roughness:0.2,clearcoat:1,emissive:0x330000});
+            const gm=new THREE.MeshStandardMaterial({color:CONFIG.colors.champagneGold,metalness:1,roughness:0.1,envMapIntensity:2,emissive:0x263d59,emissiveIntensity:0.3});
+            const grm=new THREE.MeshStandardMaterial({color:CONFIG.colors.deepGreen,metalness:0.2,roughness:0.8,emissive:0x101d36,emissiveIntensity:0.2});
+            const rm=new THREE.MeshPhysicalMaterial({color:CONFIG.colors.accentRed,metalness:0.3,roughness:0.2,clearcoat:1,emissive:0x231636});
             const cm=new THREE.MeshStandardMaterial({map:caneTexture,roughness:0.4});
             for(let i=0;i<CONFIG.particles.count;i++){const r=Math.random();let m,t;if(r<0.4){m=new THREE.Mesh(bg,grm);t='BOX';}else if(r<0.7){m=new THREE.Mesh(bg,gm);t='GOLD_BOX';}else if(r<0.92){m=new THREE.Mesh(sg,gm);t='GOLD_SPHERE';}else if(r<0.97){m=new THREE.Mesh(sg,rm);t='RED';}else{m=new THREE.Mesh(cg,cm);t='CANE';}const s=0.4+Math.random()*0.5;m.scale.set(s,s,s);m.rotation.set(Math.random()*6,Math.random()*6,Math.random()*6);mainGroup.add(m);particleSystem.push(new Particle(m,t,false));}
-            const st=new THREE.Mesh(new THREE.OctahedronGeometry(1.2,0),new THREE.MeshStandardMaterial({color:0xffdd88,emissive:0xffaa00,emissiveIntensity:1,metalness:1,roughness:0}));st.position.set(0,CONFIG.particles.treeHeight/2+1.2,0);mainGroup.add(st);mainGroup.add(photoMeshGroup);
+            mainGroup.add(photoMeshGroup);
         }
         function createDust(){const g=new THREE.TetrahedronGeometry(0.08,0);const m=new THREE.MeshBasicMaterial({color:0xffeebb,transparent:true,opacity:0.8});for(let i=0;i<CONFIG.particles.dustCount;i++){const ms=new THREE.Mesh(g,m);ms.scale.setScalar(0.5+Math.random());mainGroup.add(ms);particleSystem.push(new Particle(ms,'DUST',true));}}
         function createDefaultPhotos(){const c=document.createElement('canvas');c.width=512;c.height=512;const x=c.getContext('2d');x.fillStyle='#050505';x.fillRect(0,0,512,512);x.strokeStyle='#eebb66';x.lineWidth=15;x.strokeRect(20,20,472,472);x.font='500 60px Times New Roman';x.fillStyle='#eebb66';x.textAlign='center';x.fillText("JOYEUX",256,230);x.fillText("NOEL",256,300);createPhotoTexture(c.toDataURL(),'default');}
@@ -598,6 +774,7 @@ if(manualRotateState.x!==0||manualRotateState.y!==0){const s=CONFIG.interaction.
             
             mainGroup.rotation.y=STATE.rotation.y;mainGroup.rotation.x=STATE.rotation.x;
             particleSystem.forEach(p=>p.update(dt,STATE.mode,STATE.focusTarget));
+            updateAuroraScene(et);
             composer.render();
         }
         // ================= 移动端运行时 (v17.6.5-m) =================
