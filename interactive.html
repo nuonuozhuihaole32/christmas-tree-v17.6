@@ -195,8 +195,47 @@
     x: Math.random(), y: Math.random(), phase: Math.random() * tau, light: Math.random(), radius: Math.random()
   }));
   const ground = Array.from({ length: compact ? 480 : 800 }, () => ({
-    a: Math.random() * tau, r: 2.35 + 3.25 * Math.sqrt(Math.random()), phase: Math.random() * tau, light: Math.random()
+    a: Math.random() * tau, r: 2.35 + 4.38 * Math.sqrt(Math.random()), phase: Math.random() * tau, light: Math.random()
   }));
+  const ornaments = Array.from({ length: 36 }, (_, i) => {
+    const level = Math.floor(i / 6);
+    const angle = i * 2.39996 + level * 0.25;
+    const h = 0.14 + level * 0.132;
+    const radius = 3.39 * (1 - h) ** 0.94;
+    return { point: polar(angle, radius, -3.46 + h * 7.46), phase: angle, type: i % 4 };
+  });
+
+  const pointerSparks = [];
+  let trailAnchor = null;
+  function addPointerSparks(x, y) {
+    const distance = trailAnchor ? Math.hypot(x - trailAnchor.x, y - trailAnchor.y) : 0;
+    if (trailAnchor && distance < 5) return;
+    const steps = Math.min(12, Math.max(1, Math.ceil(distance / 8)));
+    const born = performance.now() / 1000;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      pointerSparks.push({
+        x: trailAnchor ? trailAnchor.x + (x - trailAnchor.x) * t : x,
+        y: trailAnchor ? trailAnchor.y + (y - trailAnchor.y) * t : y,
+        born, vx: grain() * 28, vy: grain() * 21, size: 1.4 + Math.random() * 2.5,
+        color: sparkPalette[Math.floor(Math.random() * sparkPalette.length)]
+      });
+    }
+    trailAnchor = { x, y };
+    if (pointerSparks.length > 160) pointerSparks.splice(0, pointerSparks.length - 160);
+  }
+
+  function drawPointerSparks(time) {
+    while (pointerSparks.length && time - pointerSparks[0].born >= 0.64) pointerSparks.shift();
+    for (const spark of pointerSparks) {
+      const age = Math.max(0, time - spark.born);
+      const opacity = (1 - age / 0.64) ** 2;
+      const x = spark.x + spark.vx * age;
+      const y = spark.y + spark.vy * age + 38 * age ** 2;
+      glowAt(x, y, spark.size * 5, opacity * 0.6);
+      twinkle(x, y, spark.size, spark.color, opacity);
+    }
+  }
 
   function createGlow() {
     const image = document.createElement('canvas');
@@ -275,16 +314,31 @@
     ctx.strokeStyle = color;
     ctx.stroke();
   }
+  function twinkle(x, y, size, color, opacity) {
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x, y - size);
+    ctx.quadraticCurveTo(x + size * 0.17, y - size * 0.17, x + size * 0.78, y);
+    ctx.quadraticCurveTo(x + size * 0.17, y + size * 0.17, x, y + size);
+    ctx.quadraticCurveTo(x - size * 0.17, y + size * 0.17, x - size * 0.78, y);
+    ctx.quadraticCurveTo(x - size * 0.17, y - size * 0.17, x, y - size);
+    ctx.fill();
+  }
   function drawGround(time) {
     ctx.globalAlpha = 1;
     ctx.lineWidth = 0.85;
     const y = -3.81;
-    ctx.shadowBlur = 9;
+    ctx.shadowBlur = 17;
     ctx.shadowColor = '#ec78cb';
-    circle(5.48, y, '#ffa3dfda');
+    ctx.lineWidth = 2.1;
+    circle(5.48, y, '#ffd0f4');
     ctx.shadowColor = '#85badf';
-    circle(5.28, y, '#8cddffd0');
+    ctx.lineWidth = 1.2;
+    circle(5.28, y, '#abedffe8');
+    circle(5.88, y, '#a9bbff99');
     ctx.shadowColor = '#bc79eb';
+    ctx.lineWidth = 0.85;
     circle(3.01, y, '#d5a7ffc7');
     circle(2.38, y, '#ffa7de86');
     circle(1.20, y, '#b9edff9a');
@@ -332,12 +386,22 @@
         ctx.stroke();
       }
     }
+    for (let i = 0; i < 24; i++) {
+      const a = tau * i / 24 - time * 0.075;
+      const radius = i % 3 === 0 ? 6.23 : 5.87;
+      const p = project(Math.cos(a) * radius, y + 0.065, Math.sin(a) * radius);
+      const size = clamp(focal * 0.10, 2.3, 7) * (i % 3 === 0 ? 1.25 : 0.62);
+      const light = 0.59 + 0.28 * Math.sin(time * 2.1 + i * 1.7);
+      glowAt(p[0], p[1], size * 4, light * 0.53);
+      twinkle(p[0], p[1], size, sparkPalette[i % sparkPalette.length], light);
+    }
     for (const [index, mote] of ground.entries()) {
       const a = mote.a + Math.sin(time * 0.18 + mote.phase) * 0.04;
       const p = project(Math.cos(a) * mote.r, y + 0.09 * Math.sin(time + mote.phase), Math.sin(a) * mote.r);
       ctx.fillStyle = sparkPalette[index % sparkPalette.length];
-      ctx.globalAlpha = 0.06 + 0.29 * mote.light;
-      ctx.fillRect(p[0], p[1], 0.8, 0.8);
+      ctx.globalAlpha = 0.06 + (mote.r > 5.48 ? 0.48 : 0.29) * mote.light;
+      const size = mote.r > 5.48 && mote.light > 0.83 ? 1.65 : 0.8;
+      ctx.fillRect(p[0], p[1], size, size);
     }
   }
   function drawReflection(time) {
@@ -386,6 +450,32 @@
     ctx.lineWidth = 2;
     ctx.strokeRect((width - w) / 2, (height - h) / 2, w, h);
   }
+  function drawOrnaments(time) {
+    const colors = ['#fff0bb', '#ffa5d8', '#a6e9ff', '#ead4ff'];
+    for (const ornament of ornaments) {
+      const [x, y, depth] = project(...ornament.point);
+      const light = blend[0] * clamp(0.68 + (depth - 1) * 4, 0.18, 1) *
+        (0.83 + 0.17 * Math.sin(time * 2.25 + ornament.phase));
+      const size = clamp(focal * 0.12, 2.3, 8) * depth;
+      const color = colors[ornament.type];
+      glowAt(x, y, size * 4, light * 0.58);
+      if (ornament.type === 0 || ornament.type === 3) {
+        twinkle(x, y, size, color, light);
+        continue;
+      }
+      ctx.globalAlpha = light;
+      ctx.fillStyle = color;
+      ctx.fillRect(x - size * 0.13, y - size * 0.81, size * 0.26, size * 0.4);
+      ctx.beginPath();
+      ctx.arc(x, y, size * 0.52, 0, tau);
+      ctx.fill();
+      ctx.fillStyle = '#fff8fd';
+      ctx.beginPath();
+      ctx.arc(x - size * 0.15, y - size * 0.14, size * 0.16, 0, tau);
+      ctx.fill();
+    }
+  }
+
   function drawStar(time) {
     const alpha = 0.74 + 0.19 * Math.cos(time * 2.15);
     const p = project(0, 4.29, 0);
@@ -463,12 +553,16 @@
         : p.band || p.intensity > 0.85 ? style['ribbon-color'] : style['tree-color'];
       ctx.fillRect(q[0], q[1], size, size);
     }
-    if (blend[0] > 0.02) drawStar(time);
+    if (blend[0] > 0.02) {
+      drawOrnaments(time);
+      drawStar(time);
+    }
     if (blend[2] + blend[3] > 0.02) {
       const p = project(0, 0, 0);
       glowAt(p[0], p[1], focal * (2.0 + Math.sin(time * 1.6) * 0.12), blend[2] * 0.85 + blend[3] * 0.66);
     }
     drawFireworks(time);
+    drawPointerSparks(time);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
     drawPhotos(time);
@@ -482,6 +576,7 @@
     canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener('pointermove', event => {
+    if (event.pointerType === 'mouse') addPointerSparks(event.clientX, event.clientY);
     if (!drag || drag.id !== event.pointerId) return;
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     if (Math.hypot(dx, dy) > 7) drag.moved = true;
@@ -489,6 +584,7 @@
     yaw = drag.yaw + dx * 0.009;
     pitch = clamp(drag.pitch + dy * 0.006, -0.10, 0.69);
   });
+  canvas.addEventListener('pointerleave', () => { trailAnchor = null; });
   canvas.addEventListener('pointerup', event => {
     if (!drag || drag.id !== event.pointerId) return;
     if (!drag.moved) {
