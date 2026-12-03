@@ -469,7 +469,7 @@ window.addEventListener('keydown', (e) => {
         function initThree() { const c=document.getElementById('canvas-container'); scene=new THREE.Scene(); scene.background=new THREE.Color(0x050f23); scene.fog=new THREE.FogExp2(0x050f23,0.009); camera=new THREE.PerspectiveCamera(48,window.innerWidth/window.innerHeight,0.1,1000); camera.position.set(0,2,CONFIG.camera.z); renderer=new THREE.WebGLRenderer({antialias:!IS_MOBILE,alpha:false,powerPreference:"high-performance"}); renderer.setSize(window.innerWidth,window.innerHeight); renderer.setPixelRatio(Math.min(window.devicePixelRatio,IS_MOBILE?1.6:2)); renderer.toneMapping=THREE.ReinhardToneMapping; renderer.toneMappingExposure=2.2; c.appendChild(renderer.domElement); mainGroup=new THREE.Group(); scene.add(mainGroup); }
 
         // The sky sits behind the scene. The ice shows a distorted mirror of the tree's light trail.
-        let auroraSky, silverTrail, iceReflection, treeHeart, wovenBranches, spiralGalaxy, treeOrnaments;
+        let auroraSky, silverTrail, iceReflection, treeHeart, wovenBranches, spiralGalaxy, treeOrnaments, crownFill;
         let treeSpread = 0;
 
 
@@ -582,6 +582,49 @@ window.addEventListener('keydown', (e) => {
             return platform;
         }
 
+        function createCrownFill(height, radius) {
+            const profile = [new THREE.Vector2(0, -height * 0.49)];
+            for (let step = 0; step <= 75; step++) {
+                const h = step / 75 * 0.935;
+                const tier = 0.92 + 0.08 * Math.cos(h * Math.PI * 14);
+                profile.push(new THREE.Vector2(radius * 0.91 * Math.pow(1 - h, 0.87) * tier, height * (h - 0.49)));
+            }
+            profile.push(new THREE.Vector2(0, height * 0.453));
+            const material = new THREE.ShaderMaterial({
+                uniforms: { opacity: { value: 1 } },
+                transparent: true, depthWrite: false,
+                vertexShader: `
+                    varying vec3 surfaceNormal;
+                    varying vec3 viewDirection;
+                    varying vec3 localPoint;
+                    void main() {
+                        localPoint = position;
+                        vec4 viewPoint = modelViewMatrix * vec4(position, 1.0);
+                        surfaceNormal = normalMatrix * normal;
+                        viewDirection = -viewPoint.xyz;
+                        gl_Position = projectionMatrix * viewPoint;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float opacity;
+                    varying vec3 surfaceNormal;
+                    varying vec3 viewDirection;
+                    varying vec3 localPoint;
+                    void main() {
+                        float face = max(0.0, dot(normalize(surfaceNormal), normalize(viewDirection)));
+                        float edge = smoothstep(0.10, 0.76, face);
+                        float fleck = 0.65 + 0.20 * sin(localPoint.y * 3.8 + localPoint.x * 5.6) * cos(localPoint.z * 6.1);
+                        float tip = 1.0 - smoothstep(7.5, 11.5, localPoint.y);
+                        gl_FragColor = vec4(vec3(0.17, 0.12, 0.19) * fleck, edge * tip * opacity * 0.76);
+                        #include <colorspace_fragment>
+                    }
+                `
+            });
+            const fill = new THREE.Mesh(new THREE.LatheGeometry(profile, 48), material);
+            fill.renderOrder = -8;
+            return fill;
+        }
+
         function makeHeartTexture() {
             const canvas = document.createElement('canvas');
             canvas.width = canvas.height = 256;
@@ -677,7 +720,7 @@ window.addEventListener('keydown', (e) => {
             auroraSky.renderOrder = -100;
             scene.add(auroraSky);
 
-            const count = IS_MOBILE ? 9700 : 16700;
+            const count = IS_MOBILE ? 18500 : 33700;
             const height = CONFIG.particles.treeHeight;
             const radius = CONFIG.particles.treeRadius;
             const positions = new Float32Array(count * 3);
@@ -685,13 +728,13 @@ window.addEventListener('keydown', (e) => {
             const ribbon = new Float32Array(count);
             const scattered = new Float32Array(count * 3);
             for (let i = 0; i < count; i++) {
-                const strand = i % 4 === 0;
-                const h = strand ? 0.04 + 0.82 * Math.random() : 0.95 * Math.pow(Math.random(), 1.51);
+                const strand = i % 5 === 0;
+                const h = strand ? 0.04 + 0.82 * Math.random() : 0.95 * Math.pow(Math.random(), 1.25);
                 const noise = Math.random() + Math.random() + Math.random() - 1.5;
-                const angle = strand ? h * Math.PI * 13.6 + noise * 0.14 : Math.random() * Math.PI * 2;
-                const r = radius * Math.pow(1 - h, 0.89) * (strand ? 1.16 + noise * 0.10 : 0.27 + Math.random() * 0.81);
+                const angle = strand ? h * Math.PI * 13.6 + noise * 0.24 : Math.random() * Math.PI * 2;
+                const r = radius * Math.pow(1 - h, 0.89) * (strand ? 1.18 + noise * 0.13 : 0.40 + Math.pow(Math.random(), 0.46) * 0.68);
                 positions[i * 3] = Math.cos(angle) * r;
-                positions[i * 3 + 1] = height * (h - 0.5) + noise * (strand ? 0.46 : 0.82);
+                positions[i * 3 + 1] = height * (h - 0.5) + noise * (strand ? 0.93 : 0.91);
                 positions[i * 3 + 2] = Math.sin(angle) * r;
                 const crownFalloff = 1 - THREE.MathUtils.smoothstep(h, 0.76, 0.95) * 0.90;
                 brightness[i] = (strand ? 0.46 + Math.random() * 0.44 : 0.17 + Math.random() * 0.38) * crownFalloff;
@@ -740,7 +783,8 @@ window.addEventListener('keydown', (e) => {
                             }
                             vec4 view = viewMatrix * world;
                             gl_Position = projectionMatrix * view;
-                            gl_PointSize = clamp((1.0 + brightness * 1.9) * pointScale * 49.0 / -view.z, 1.0, 5.5);
+                            float size = mix(1.34 + brightness * 1.46 + ribbon * 0.48, 0.96 + brightness * 1.42, spread);
+                            gl_PointSize = clamp(size * pointScale * 49.0 / -view.z, 1.0, 5.6);
                         }
                     `,
                     fragmentShader: `
@@ -751,7 +795,7 @@ window.addEventListener('keydown', (e) => {
                             point.y *= mix(1.0, 1.55, reflection);
                             float strength = 1.0 - smoothstep(0.03, 0.5, length(point));
                             vec3 silver = vec3(0.74, 0.86, 1.0);
-                            vec3 rose = vec3(1.0, 0.29, 0.60);
+                            vec3 rose = vec3(1.0, 0.26, 0.62);
                             vec3 tint = mix(silver, rose, ribbonTint * 0.9);
                             gl_FragColor = vec4(mix(tint, vec3(0.34, 0.52, 0.82), reflection), strength * light * sceneGlow);
                             #include <colorspace_fragment>
@@ -764,7 +808,8 @@ window.addEventListener('keydown', (e) => {
             iceReflection = new THREE.Points(geometry, lightMaterial(true));
             iceReflection.frustumCulled = false;
             wovenBranches = createWovenBranches(height, radius);
-            mainGroup.add(silverTrail, iceReflection, wovenBranches);
+            crownFill = createCrownFill(height, radius);
+            mainGroup.add(crownFill, silverTrail, iceReflection, wovenBranches);
             spiralGalaxy = createSpiralGalaxy(-height * 0.5 - 1.2);
             scene.add(spiralGalaxy);
 
@@ -796,7 +841,7 @@ window.addEventListener('keydown', (e) => {
                 map: makeHeartTexture(), color: 0xffffff, transparent: true,
                 depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false
             }));
-            treeHeart.position.y = height * 0.5 + 3.05;
+            treeHeart.position.y = height * 0.5 + 1.58;
             mainGroup.add(treeHeart);
             treeOrnaments = new THREE.Group();
             const accents = [0xffd0e7, 0xc6e7ff, 0xf9f5ff, 0xffb4d6];
@@ -820,7 +865,9 @@ window.addEventListener('keydown', (e) => {
             auroraSky.material.uniforms.time.value = time;
             treeSpread = THREE.MathUtils.lerp(treeSpread, STATE.mode === 'TREE' ? 0 : 1, 1 - Math.exp(-5 * dt));
             const assembled = 1 - treeSpread;
-            wovenBranches.material.opacity = 0.58 * assembled * assembled;
+            crownFill.material.uniforms.opacity.value = assembled * assembled;
+            crownFill.visible = assembled > 0.03;
+            wovenBranches.material.opacity = 0.50 * assembled * assembled;
             wovenBranches.visible = assembled > 0.03;
             treeOrnaments.visible = treeHeart.visible = assembled > 0.03;
             iceReflection.visible = assembled > 0.05;
@@ -831,7 +878,7 @@ window.addEventListener('keydown', (e) => {
             silverTrail.rotation.y = iceReflection.rotation.y = time * 0.21;
             silverTrail.material.uniforms.time.value = iceReflection.material.uniforms.time.value = time;
             silverTrail.material.uniforms.spread.value = treeSpread;
-            silverTrail.material.uniforms.sceneGlow.value = 1 - treeSpread * (STATE.mode === 'FOCUS' ? 0.68 : 0.37);
+            silverTrail.material.uniforms.sceneGlow.value = 1 - treeSpread * (STATE.mode === 'FOCUS' ? 0.79 : 0.54);
             iceReflection.material.uniforms.sceneGlow.value = assembled * 0.78;
             const activePoints = Math.round(silverTrail.geometry.attributes.position.count * Math.min(1, CONFIG.particles.count / (IS_MOBILE ? 700 : 1500)));
             if (silverTrail.geometry.drawRange.count !== activePoints) silverTrail.geometry.setDrawRange(0, activePoints);
@@ -918,7 +965,7 @@ window.addEventListener('keydown', (e) => {
             g.add(outline); g.userData.aimOutline = outline;
             const s=0.8; g.scale.set(s,s,s); photoMeshGroup.add(g); const pt=new Particle(g,'PHOTO',false); pt.photoId=id; pt.texture=t; particleSystem.push(pt);
         }
-        window.applyParticleSettings=()=>{const ph=particleSystem.filter(p=>p.type==='PHOTO');const tr=[];mainGroup.children.forEach(c=>{if(![photoMeshGroup,silverTrail,iceReflection,treeHeart,wovenBranches,treeOrnaments].includes(c))tr.push(c)});tr.forEach(c=>mainGroup.remove(c));particleSystem=[...ph];CONFIG.particles.count=parseInt(document.getElementById('slider-tree').value);CONFIG.particles.dustCount=parseInt(document.getElementById('slider-dust').value);createDust();createSnow();};
+        window.applyParticleSettings=()=>{const ph=particleSystem.filter(p=>p.type==='PHOTO');const tr=[];mainGroup.children.forEach(c=>{if(![photoMeshGroup,silverTrail,iceReflection,treeHeart,wovenBranches,treeOrnaments,crownFill].includes(c))tr.push(c)});tr.forEach(c=>mainGroup.remove(c));particleSystem=[...ph];CONFIG.particles.count=parseInt(document.getElementById('slider-tree').value);CONFIG.particles.dustCount=parseInt(document.getElementById('slider-dust').value);createDust();createSnow();};
 
         // ---------- 摄像头 / 手势：带可见状态与重试 ----------
         let CAM_STATE = 'idle', camStream = null, camStarting = false;
