@@ -469,74 +469,17 @@ window.addEventListener('keydown', (e) => {
         function initThree() { const c=document.getElementById('canvas-container'); scene=new THREE.Scene(); scene.background=new THREE.Color(0x050f23); scene.fog=new THREE.FogExp2(0x050f23,0.009); camera=new THREE.PerspectiveCamera(48,window.innerWidth/window.innerHeight,0.1,1000); camera.position.set(0,2,CONFIG.camera.z); renderer=new THREE.WebGLRenderer({antialias:!IS_MOBILE,alpha:false,powerPreference:"high-performance"}); renderer.setSize(window.innerWidth,window.innerHeight); renderer.setPixelRatio(Math.min(window.devicePixelRatio,IS_MOBILE?1.6:2)); renderer.toneMapping=THREE.ReinhardToneMapping; renderer.toneMappingExposure=2.2; c.appendChild(renderer.domElement); mainGroup=new THREE.Group(); scene.add(mainGroup); }
 
         // The sky sits behind the scene. The ice shows a distorted mirror of the tree's light trail.
-        let auroraSky, silverTrail, iceReflection, treeHeart, wovenBranches, spiralGalaxy, treeOrnaments;
+        let auroraSky, silverTrail, iceReflection, treeHeart, spiralGalaxy, treeOrnaments;
         let treeSpread = 0;
 
 
-        const PINE_TIERS = [0.095, 0.18, 0.28, 0.39, 0.48, 0.59, 0.69, 0.78, 0.87, 0.95];
-        const PINE_BRANCHES = 7;
-
-        function pineBough(tier, arm, height, radius) {
-            const level = PINE_TIERS[tier];
-            const angle = arm * (Math.PI * 2 / PINE_BRANCHES) + tier * 0.59 + 0.22 * Math.sin(tier * 3.1 + arm * 1.6);
-            const length = radius * Math.pow(1 - level, 1.08) * (0.86 + 0.22 * Math.sin(arm * 2.7 + tier * 1.8));
-            const root = (level - 0.5) * height + 0.25 + (0.63 + 0.039 * length) * Math.sin(arm * 1.76 + tier * 1.14);
-            return { level, angle, length, root, sweep: 0.22 * Math.sin(arm * 3.4 + tier * 2.5) };
-        }
-
-        function boughPoint(bough, along, wing, lift, out) {
-            const { angle, length, root, sweep } = bough;
-            const reach = length * along;
-            const azimuth = angle + sweep * along;
-            const side = wing * length * 0.29 * Math.sin(Math.PI * along);
-            return out.set(
-                Math.cos(azimuth) * reach - Math.sin(azimuth) * side,
-                root - length * (0.17 * along + 0.11 * along * along) + lift,
-                Math.sin(azimuth) * reach + Math.cos(azimuth) * side
-            );
-        }
-
-        function createWovenBranches(height, radius) {
-            const positions = [], colors = [];
-            const tones = [new THREE.Color(0xb5cef2), new THREE.Color(0xdfefff), new THREE.Color(0xadbad5)];
-            const last = new THREE.Vector3(), point = new THREE.Vector3(), end = new THREE.Vector3();
-            const steps = 17;
-            for (let tier = 0; tier < PINE_TIERS.length; tier++) {
-                for (let arm = 0; arm < PINE_BRANCHES; arm++) {
-                    const bough = pineBough(tier, arm, height, radius);
-                    const color = tones[(arm + tier * 2) % tones.length];
-                    for (let branch = 0; branch < 11; branch++) {
-                        const wing = (branch - 5) / 5;
-                        const limit = 1 - 0.27 * Math.abs(wing);
-                        for (let j = 0; j <= steps; j++) {
-                            const t = j / steps;
-                            const lift = Math.sin(Math.PI * t) * wing * bough.length * 0.16;
-                            boughPoint(bough, 0.05 + t * (limit - 0.05), wing, lift, point);
-                            if (j) {
-                                positions.push(last.x, last.y, last.z, point.x, point.y, point.z);
-                                const light = (0.34 + 0.43 * Math.sin(Math.PI * t)) * (tier >= 8 ? 0.14 : 1);
-                                colors.push(color.r * light, color.g * light, color.b * light,
-                                            color.r * light, color.g * light, color.b * light);
-                            }
-                            if (j > 4 && j % 2 === 0) {
-                                boughPoint(bough, Math.min(1.06, 0.15 + t * limit), wing + (j % 4 === 0 ? 0.41 : -0.41), lift - 0.13 - t * 0.20, end);
-                                positions.push(point.x, point.y, point.z, end.x, end.y, end.z);
-                                const twigLight = tier >= 8 ? 0.15 : 0.46;
-                                colors.push(color.r * twigLight, color.g * twigLight, color.b * twigLight,
-                                            color.r * twigLight * 0.43, color.g * twigLight * 0.43, color.b * twigLight * 0.43);
-                            }
-                            last.copy(point);
-                        }
-                    }
-                }
-            }
-            const geometry = new THREE.BufferGeometry();
-            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-            return new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
-                vertexColors: true, transparent: true, opacity: 0.52,
-                blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false
-            }));
+        function canopyRadius(h, angle, maxRadius) {
+            // A soft, irregular contour with a rounded foot and a narrow crown.
+            const foot = 0.81 + 0.19 * THREE.MathUtils.smoothstep(h, 0.008, 0.085);
+            const lobe = Math.sin(h * 47.0 + angle * 1.8) * 0.054
+                       + Math.sin(h * 78.0 - angle * 3.0) * 0.028
+                       + Math.sin(h * 18.0 + angle * 5.0) * 0.038;
+            return maxRadius * Math.pow(1 - h, 0.94) * foot * (1 + lobe);
         }
 
         function createSpiralGalaxy(floorY) {
@@ -688,42 +631,30 @@ window.addEventListener('keydown', (e) => {
             auroraSky.renderOrder = -100;
             scene.add(auroraSky);
 
-            const count = IS_MOBILE ? 18500 : 33700;
+            const count = IS_MOBILE ? 28000 : 54000;
             const height = CONFIG.particles.treeHeight;
-            const radius = CONFIG.particles.treeRadius;
+            const radius = CONFIG.particles.treeRadius * (IS_MOBILE ? 1.08 : 1.19);
             const positions = new Float32Array(count * 3);
             const brightness = new Float32Array(count);
             const ribbon = new Float32Array(count);
             const scattered = new Float32Array(count * 3);
-            const sample = new THREE.Vector3();
-            const branches = PINE_TIERS.flatMap((_, tier) => Array.from({ length: PINE_BRANCHES }, (_, arm) => pineBough(tier, arm, height, radius)));
             for (let i = 0; i < count; i++) {
-                const strand = i % 8 === 0;
+                const strand = i % 7 === 0;
                 const noise = Math.random() + Math.random() + Math.random() - 1.5;
-                if (strand) {
-                    const angle = Math.random() * Math.PI * 2;
-                    const orbitRadius = radius * 1.12 + 0.55 * noise;
-                    const x = Math.cos(angle) * orbitRadius;
-                    const z = Math.sin(angle) * orbitRadius;
-                    sample.set(x, -1.9 + x * 0.29 + z * 0.16 + noise * 0.47, z);
-                    brightness[i] = 0.36 + Math.random() * 0.34;
-                } else if (i % 11 === 0) {
-                    const h = Math.random() * 0.84;
-                    const width = 0.18 + 0.54 * (1 - h);
-                    sample.set((Math.random() - 0.5) * width, height * (h - 0.5), (Math.random() - 0.5) * width);
-                    brightness[i] = (0.10 + 0.17 * Math.random()) * (1 - THREE.MathUtils.smoothstep(h, 0.7, 0.98) * 0.78);
-                } else {
-                    const tier = Math.floor(PINE_TIERS.length * Math.pow(Math.random(), 1.5));
-                    const bough = branches[tier * PINE_BRANCHES + Math.floor(Math.random() * PINE_BRANCHES)];
-                    const along = 0.08 + 0.94 * Math.pow(Math.random(), 0.86);
-                    const wing = (Math.random() - 0.5) * 2.45;
-                    const depth = (0.51 + 0.49 * Math.sin(Math.PI * along)) * (0.79 + 0.21 * bough.length);
-                    const needles = noise * depth * 1.27 - 0.36 * Math.random() * along;
-                    boughPoint(bough, along, wing, needles, sample);
-                    const crownFalloff = 1 - THREE.MathUtils.smoothstep(bough.level, 0.76, 0.95) * 0.88;
-                    brightness[i] = (0.12 + Math.random() * 0.38) * crownFalloff * (0.58 + 0.42 * along);
-                }
-                positions.set([sample.x, sample.y, sample.z], i * 3);
+                const u = Math.random();
+                const h = strand ? 0.056 + 0.87 * u : 0.018 + 0.962 * (1 - Math.pow(1 - u, 0.73));
+                const angle = strand ? (u * 5.4 + 0.12 * Math.sin(u * 4.0)) * Math.PI * 2 + noise * 0.18
+                                     : Math.random() * Math.PI * 2;
+                const scale = strand ? 1.014 + 0.068 * noise : 0.28 + 0.78 * Math.pow(Math.random(), 0.48);
+                const r = canopyRadius(h, angle, radius) * scale;
+                const sway = 0.21 * Math.sin(h * 8.4) * Math.sin(h * Math.PI);
+                positions[i * 3] = Math.cos(angle) * r + sway;
+                positions[i * 3 + 1] = height * (h - 0.5) + noise * (strand ? 0.59 : 0.53);
+                positions[i * 3 + 2] = Math.sin(angle) * r;
+                const tip = 1 - 0.77 * THREE.MathUtils.smoothstep(h, 0.78, 0.99);
+                const glitter = Math.random();
+                brightness[i] = strand ? (0.66 + 0.34 * glitter) * tip
+                                       : (0.11 + 0.23 * glitter + (glitter > 0.975 ? 0.33 : 0)) * tip;
                 ribbon[i] = strand ? 1 : 0;
                 // The tree and ribbon particles expand into a full 3D volume.
                 const azimuth = Math.random() * Math.PI * 2;
@@ -761,7 +692,11 @@ window.addEventListener('keydown', (e) => {
                             vec4 world = modelMatrix * vec4(mix(position, scattered, spread), 1.0);
                             ribbonTint = ribbon;
                             light = mix(brightness, 0.28 + 0.45 * brightness, spread) * (0.76 + 0.24 * sin(time * 2.8 + position.y * 8.0 + position.x * 12.0));
-                            light *= 1.0 - smoothstep(7.4, 10.9, position.y) * 0.86 * (1.0 - spread);
+                            vec3 outward = normalize(vec3(position.x + 0.0001, 0.0, position.z));
+                            vec3 viewNormal = mat3(viewMatrix * modelMatrix) * outward;
+                            float front = smoothstep(-0.24, 0.76, viewNormal.z);
+                            float surfaceLight = mix(0.68 + 0.32 * front, 0.25 + 0.94 * front, ribbon);
+                            light *= mix(surfaceLight, 1.0, spread);
                             if (reflection > 0.5) {
                                 float height = max(0.0, world.y - floorY);
                                 world.y = floorY - height * 0.41;
@@ -770,7 +705,7 @@ window.addEventListener('keydown', (e) => {
                             }
                             vec4 view = viewMatrix * world;
                             gl_Position = projectionMatrix * view;
-                            float size = mix(1.16 + brightness * 1.46 + ribbon * 0.45, 0.96 + brightness * 1.42, spread);
+                            float size = mix(1.16 + brightness * 1.17 + ribbon * 0.27, 0.96 + brightness * 1.42, spread);
                             gl_PointSize = clamp(size * pointScale * 49.0 / -view.z, 1.0, 5.6);
                         }
                     `,
@@ -781,8 +716,8 @@ window.addEventListener('keydown', (e) => {
                             vec2 point = gl_PointCoord - 0.5;
                             point.y *= mix(1.0, 1.55, reflection);
                             float strength = 1.0 - smoothstep(0.03, 0.5, length(point));
-                            vec3 silver = vec3(0.74, 0.86, 1.0);
-                            vec3 rose = vec3(0.92, 0.36, 0.64);
+                            vec3 silver = vec3(0.99, 0.84, 0.92);
+                            vec3 rose = vec3(1.0, 0.36, 0.68);
                             vec3 tint = mix(silver, rose, ribbonTint * 0.9);
                             gl_FragColor = vec4(mix(tint, vec3(0.34, 0.52, 0.82), reflection), strength * light * sceneGlow);
                             #include <colorspace_fragment>
@@ -794,8 +729,7 @@ window.addEventListener('keydown', (e) => {
             silverTrail.frustumCulled = false;
             iceReflection = new THREE.Points(geometry, lightMaterial(true));
             iceReflection.frustumCulled = false;
-            wovenBranches = createWovenBranches(height, radius);
-            mainGroup.add(silverTrail, iceReflection, wovenBranches);
+            mainGroup.add(silverTrail, iceReflection);
             spiralGalaxy = createSpiralGalaxy(-height * 0.5 - 1.2);
             scene.add(spiralGalaxy);
 
@@ -831,17 +765,17 @@ window.addEventListener('keydown', (e) => {
             mainGroup.add(treeHeart);
             treeOrnaments = new THREE.Group();
             const accents = [0xffd0e7, 0xc6e7ff, 0xf9f5ff, 0xffb4d6];
-            const ornamentCount = IS_MOBILE ? 40 : 66;
+            const ornamentCount = IS_MOBILE ? 14 : 23;
             for (let i = 0; i < ornamentCount; i++) {
                 const h = 0.07 + 0.74 * (i / ornamentCount);
                 const angle = i * 2.39996;
-                const r = radius * Math.pow(1 - h, 0.94) * (0.82 + (i % 4) * 0.045);
+                const r = canopyRadius(h, angle, radius) * (0.80 + (i % 4) * 0.055);
                 const ornament = new THREE.Sprite(new THREE.SpriteMaterial({
                     map: texture, color: accents[i % accents.length], transparent: true,
                     depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false
                 }));
                 ornament.position.set(Math.cos(angle) * r, height * (h - 0.5), Math.sin(angle) * r);
-                ornament.scale.setScalar(i % 7 === 0 ? 1.42 : (0.62 + (i % 5) * 0.12));
+                ornament.scale.setScalar(i % 7 === 0 ? 0.83 : (0.36 + (i % 5) * 0.08));
                 treeOrnaments.add(ornament);
             }
             mainGroup.add(treeOrnaments);
@@ -851,11 +785,9 @@ window.addEventListener('keydown', (e) => {
             auroraSky.material.uniforms.time.value = time;
             treeSpread = THREE.MathUtils.lerp(treeSpread, STATE.mode === 'TREE' ? 0 : 1, 1 - Math.exp(-5 * dt));
             const assembled = 1 - treeSpread;
-            wovenBranches.material.opacity = 0.50 * assembled * assembled;
-            wovenBranches.visible = assembled > 0.03;
             treeOrnaments.visible = treeHeart.visible = assembled > 0.03;
             iceReflection.visible = assembled > 0.05;
-            treeOrnaments.rotation.y = wovenBranches.rotation.y = time * 0.12;
+            treeOrnaments.rotation.y = time * 0.12;
             spiralGalaxy.children[0].rotation.y = -time * 0.14;
             const galaxy = spiralGalaxy.children[0];
             galaxy.children[0].material.opacity = 0.91 - treeSpread * 0.28;
@@ -949,7 +881,7 @@ window.addEventListener('keydown', (e) => {
             g.add(outline); g.userData.aimOutline = outline;
             const s=0.8; g.scale.set(s,s,s); photoMeshGroup.add(g); const pt=new Particle(g,'PHOTO',false); pt.photoId=id; pt.texture=t; particleSystem.push(pt);
         }
-        window.applyParticleSettings=()=>{const ph=particleSystem.filter(p=>p.type==='PHOTO');const tr=[];mainGroup.children.forEach(c=>{if(![photoMeshGroup,silverTrail,iceReflection,treeHeart,wovenBranches,treeOrnaments].includes(c))tr.push(c)});tr.forEach(c=>mainGroup.remove(c));particleSystem=[...ph];CONFIG.particles.count=parseInt(document.getElementById('slider-tree').value);CONFIG.particles.dustCount=parseInt(document.getElementById('slider-dust').value);createDust();createSnow();};
+        window.applyParticleSettings=()=>{const ph=particleSystem.filter(p=>p.type==='PHOTO');const tr=[];mainGroup.children.forEach(c=>{if(![photoMeshGroup,silverTrail,iceReflection,treeHeart,treeOrnaments].includes(c))tr.push(c)});tr.forEach(c=>mainGroup.remove(c));particleSystem=[...ph];CONFIG.particles.count=parseInt(document.getElementById('slider-tree').value);CONFIG.particles.dustCount=parseInt(document.getElementById('slider-dust').value);createDust();createSnow();};
 
         // ---------- 摄像头 / 手势：带可见状态与重试 ----------
         let CAM_STATE = 'idle', camStream = null, camStarting = false;
@@ -1148,7 +1080,7 @@ if(manualRotateState.x!==0||manualRotateState.y!==0){const s=CONFIG.interaction.
             
             mainGroup.rotation.y=STATE.rotation.y;mainGroup.rotation.x=STATE.rotation.x;
             particleSystem.forEach(p => {
-                p.mesh.visible = p.type === 'PHOTO' || (STATE.mode !== 'TREE' && p.isDust);
+                p.mesh.visible = STATE.mode !== 'TREE' && (p.type === 'PHOTO' || p.isDust);
                 p.update(dt, STATE.mode, STATE.focusTarget);
             });
             updateAuroraScene(et,dt);
