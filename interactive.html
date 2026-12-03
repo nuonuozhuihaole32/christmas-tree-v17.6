@@ -197,6 +197,30 @@
   const ground = Array.from({ length: compact ? 480 : 800 }, () => ({
     a: Math.random() * tau, r: 2.35 + 4.38 * Math.sqrt(Math.random()), phase: Math.random() * tau, light: Math.random()
   }));
+  const arraySize = compact ? 448 : 672;
+  const arrayTexture = document.createElement('canvas');
+  const rotatedArray = document.createElement('canvas');
+  arrayTexture.width = arrayTexture.height = arraySize;
+  rotatedArray.width = rotatedArray.height = arraySize;
+  const arrayContext = arrayTexture.getContext('2d');
+  const rotationContext = rotatedArray.getContext('2d');
+  const arrayImage = new Image();
+  let arrayReady = false;
+  arrayImage.onload = () => {
+    arrayContext.drawImage(arrayImage, 0, 0, arraySize, arraySize);
+    // Isolate the luminous ink so the existing sky and ice reflection show through.
+    const image = arrayContext.getImageData(0, 0, arraySize, arraySize);
+    for (let i = 0; i < image.data.length; i += 4) {
+      const x = ((i / 4) % arraySize - arraySize / 2) / (arraySize / 2);
+      const z = (Math.floor(i / 4 / arraySize) - arraySize / 2) / (arraySize / 2);
+      const edge = 1 - clamp((Math.hypot(x, z) - 0.93) / 0.07, 0, 1);
+      const brightness = Math.max(image.data[i], image.data[i + 1], image.data[i + 2]);
+      image.data[i + 3] = 255 * edge * clamp((brightness - 43) / 98, 0, 1);
+    }
+    arrayContext.putImageData(image, 0, 0);
+    arrayReady = true;
+  };
+  arrayImage.src = 'teleportation-array.png';
   const ornaments = Array.from({ length: 36 }, (_, i) => {
     const level = Math.floor(i / 6);
     const angle = i * 2.39996 + level * 0.25;
@@ -404,6 +428,36 @@
       ctx.fillRect(p[0], p[1], size, size);
     }
   }
+  function drawTeleportationArray(time) {
+    const floor = -3.81;
+    const radius = 6.18;
+    const half = arraySize / 2;
+    rotationContext.setTransform(1, 0, 0, 1, 0, 0);
+    rotationContext.clearRect(0, 0, arraySize, arraySize);
+    rotationContext.translate(half, half);
+    rotationContext.rotate(yaw + time * 0.045);
+    rotationContext.drawImage(arrayTexture, -half, -half);
+
+    // Project strips at world depth so the array follows drag, tilt, and zoom.
+    ctx.globalAlpha = 0.81 + 0.08 * Math.sin(time * 1.5);
+    let top;
+    for (let row = 0; row < arraySize; row += 7) {
+      const next = Math.min(row + 7, arraySize);
+      const z = (next / half - 1) * radius;
+      if (top === undefined) top = project(-sine * radius, floor, -cosine * radius)[1];
+      const bottom = project(sine * z, floor, cosine * z)[1];
+      const perspective = projected[2];
+      const span = radius * focal * perspective;
+      const stripHeight = Math.abs(bottom - top);
+      if (stripHeight > 0.01) {
+        ctx.drawImage(rotatedArray, 0, row, arraySize, next - row,
+          width / 2 - span, Math.min(top, bottom), span * 2, stripHeight + 0.4);
+      }
+      top = bottom;
+    }
+    const center = project(0, floor, 0);
+    glowAt(center[0], center[1], focal * (0.62 + 0.13 * Math.sin(time * 2)), 0.40);
+  }
   function drawReflection(time) {
     if (blend[0] < 0.03) return;
     const floor = -3.81;
@@ -535,7 +589,8 @@
     }
     ctx.globalCompositeOperation = 'lighter';
     drawReflection(time);
-    drawGround(time);
+    if (arrayReady) drawTeleportationArray(time);
+    else drawGround(time);
     for (const p of particles) {
       const wiggle = Math.sin(time * 1.3 + p.phase);
       const x = p.source[0] * blend[0] + p.cloud[0] * blend[1] + p.orb[0] * blend[2] + p.galaxy[0] * blend[3] + wiggle * 0.047;
