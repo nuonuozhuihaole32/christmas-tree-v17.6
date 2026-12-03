@@ -199,23 +199,51 @@
   }));
   const arraySize = compact ? 448 : 672;
   const arrayTexture = document.createElement('canvas');
-  const rotatedArray = document.createElement('canvas');
   arrayTexture.width = arrayTexture.height = arraySize;
-  rotatedArray.width = rotatedArray.height = arraySize;
   const arrayContext = arrayTexture.getContext('2d');
-  const rotationContext = rotatedArray.getContext('2d');
   const arrayImage = new Image();
   let arrayReady = false;
   arrayImage.onload = () => {
-    arrayContext.drawImage(arrayImage, 0, 0, arraySize, arraySize);
-    // Isolate the luminous ink so the existing sky and ice reflection show through.
-    const image = arrayContext.getImageData(0, 0, arraySize, arraySize);
-    for (let i = 0; i < image.data.length; i += 4) {
-      const x = ((i / 4) % arraySize - arraySize / 2) / (arraySize / 2);
-      const z = (Math.floor(i / 4 / arraySize) - arraySize / 2) / (arraySize / 2);
-      const edge = 1 - clamp((Math.hypot(x, z) - 0.93) / 0.07, 0, 1);
-      const brightness = Math.max(image.data[i], image.data[i + 1], image.data[i + 2]);
-      image.data[i + 3] = 255 * edge * clamp((brightness - 43) / 98, 0, 1);
+    const half = arraySize / 2;
+    const { naturalWidth: imageWidth, naturalHeight: imageHeight } = arrayImage;
+    // Measure the original ellipse from its compass star, then undo its perspective.
+    const sourceCenterX = imageWidth * 0.499;
+    const sourceCenterY = imageHeight * 0.422;
+    const sourceRadiusX = imageWidth * 0.454;
+    const sourceRadiusY = imageHeight * 0.44;
+    const rimRadius = 0.91;
+    for (let row = 0; row < arraySize; row++) {
+      const z = ((row + 0.5) / half - 1) / rimRadius;
+      const depth = 1 / (1 - 0.132 * z);
+      const sampleY = sourceCenterY + sourceRadiusY * z * depth;
+      if (sampleY < 0 || sampleY >= imageHeight - 1) continue;
+      const radiusX = sourceRadiusX * depth / rimRadius;
+      arrayContext.drawImage(arrayImage, sourceCenterX - radiusX, sampleY, radiusX * 2, 1,
+        0, row, arraySize, 1);
+    }
+    const source = arrayContext.getImageData(0, 0, arraySize, arraySize).data;
+    const image = arrayContext.createImageData(arraySize, arraySize);
+    // Mirror the same sector at every compass point, including the outer engravings.
+    const sector = tau / 8;
+    for (let row = 0; row < arraySize; row++) {
+      for (let column = 0; column < arraySize; column++) {
+        const x = column + 0.5 - half;
+        const z = row + 0.5 - half;
+        const radius = Math.hypot(x, z);
+        if (radius >= half) continue;
+        const angle = Math.abs(Math.atan2(z, x)) % sector;
+        const folded = Math.min(angle, sector - angle);
+        const sx = Math.floor(half + radius * Math.cos(folded));
+        const sy = Math.floor(half + radius * Math.sin(folded));
+        const from = (sy * arraySize + sx) * 4;
+        const to = (row * arraySize + column) * 4;
+        const brightness = Math.max(source[from], source[from + 1], source[from + 2]);
+        const edge = 1 - clamp((radius / half - 0.95) / 0.05, 0, 1);
+        image.data[to] = source[from];
+        image.data[to + 1] = source[from + 1];
+        image.data[to + 2] = source[from + 2];
+        image.data[to + 3] = source[from + 3] * edge * clamp((brightness - 43) / 98, 0, 1);
+      }
     }
     arrayContext.putImageData(image, 0, 0);
     arrayReady = true;
@@ -432,31 +460,17 @@
     const floor = -3.81;
     const radius = 6.18;
     const half = arraySize / 2;
-    rotationContext.setTransform(1, 0, 0, 1, 0, 0);
-    rotationContext.clearRect(0, 0, arraySize, arraySize);
-    rotationContext.translate(half, half);
-    rotationContext.rotate(yaw + time * 0.045);
-    rotationContext.drawImage(arrayTexture, -half, -half);
-
-    // Project strips at world depth so the array follows drag, tilt, and zoom.
-    ctx.globalAlpha = 0.81 + 0.08 * Math.sin(time * 1.5);
-    let top;
-    for (let row = 0; row < arraySize; row += 7) {
-      const next = Math.min(row + 7, arraySize);
-      const z = (next / half - 1) * radius;
-      if (top === undefined) top = project(-sine * radius, floor, -cosine * radius)[1];
-      const bottom = project(sine * z, floor, cosine * z)[1];
-      const perspective = projected[2];
-      const span = radius * focal * perspective;
-      const stripHeight = Math.abs(bottom - top);
-      if (stripHeight > 0.01) {
-        ctx.drawImage(rotatedArray, 0, row, arraySize, next - row,
-          width / 2 - span, Math.min(top, bottom), span * 2, stripHeight + 0.4);
-      }
-      top = bottom;
-    }
-    const center = project(0, floor, 0);
-    glowAt(center[0], center[1], focal * (0.62 + 0.13 * Math.sin(time * 2)), 0.40);
+    const [x, y, depth] = project(0, floor, 0);
+    const span = radius * focal * depth;
+    const tilt = Math.max(0.05, pitchSin - floor * depth * pitchCos ** 2 / 26);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(span / half, span * tilt / half);
+    ctx.rotate(yaw + time * 0.045);
+    ctx.globalAlpha = 0.9 + 0.07 * Math.sin(time * 1.5);
+    ctx.drawImage(arrayTexture, -half, -half);
+    ctx.restore();
+    glowAt(x, y, focal * (0.62 + 0.13 * Math.sin(time * 2)), 0.40);
   }
   function drawReflection(time) {
     if (blend[0] < 0.03) return;
