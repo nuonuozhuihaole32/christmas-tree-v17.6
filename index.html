@@ -514,15 +514,16 @@ window.addEventListener('keydown', (e) => {
                             boughPoint(bough, 0.05 + t * (limit - 0.05), wing, lift, point);
                             if (j) {
                                 positions.push(last.x, last.y, last.z, point.x, point.y, point.z);
-                                const light = (0.34 + 0.43 * Math.sin(Math.PI * t)) * (tier >= 8 ? 0.30 : 1);
+                                const light = (0.34 + 0.43 * Math.sin(Math.PI * t)) * (tier >= 8 ? 0.14 : 1);
                                 colors.push(color.r * light, color.g * light, color.b * light,
                                             color.r * light, color.g * light, color.b * light);
                             }
                             if (j > 4 && j % 2 === 0) {
                                 boughPoint(bough, Math.min(1.06, 0.15 + t * limit), wing + (j % 4 === 0 ? 0.41 : -0.41), lift - 0.13 - t * 0.20, end);
                                 positions.push(point.x, point.y, point.z, end.x, end.y, end.z);
-                                colors.push(color.r * 0.46, color.g * 0.46, color.b * 0.46,
-                                            color.r * 0.20, color.g * 0.20, color.b * 0.20);
+                                const twigLight = tier >= 8 ? 0.15 : 0.46;
+                                colors.push(color.r * twigLight, color.g * twigLight, color.b * twigLight,
+                                            color.r * twigLight * 0.43, color.g * twigLight * 0.43, color.b * twigLight * 0.43);
                             }
                             last.copy(point);
                         }
@@ -707,7 +708,7 @@ window.addEventListener('keydown', (e) => {
                     sample.set(x, -1.9 + x * 0.29 + z * 0.16 + noise * 0.47, z);
                     brightness[i] = 0.36 + Math.random() * 0.34;
                 } else if (i % 11 === 0) {
-                    const h = Math.random() * 0.96;
+                    const h = Math.random() * 0.84;
                     const width = 0.18 + 0.54 * (1 - h);
                     sample.set((Math.random() - 0.5) * width, height * (h - 0.5), (Math.random() - 0.5) * width);
                     brightness[i] = (0.10 + 0.17 * Math.random()) * (1 - THREE.MathUtils.smoothstep(h, 0.7, 0.98) * 0.78);
@@ -760,6 +761,7 @@ window.addEventListener('keydown', (e) => {
                             vec4 world = modelMatrix * vec4(mix(position, scattered, spread), 1.0);
                             ribbonTint = ribbon;
                             light = mix(brightness, 0.28 + 0.45 * brightness, spread) * (0.76 + 0.24 * sin(time * 2.8 + position.y * 8.0 + position.x * 12.0));
+                            light *= 1.0 - smoothstep(7.4, 10.9, position.y) * 0.86 * (1.0 - spread);
                             if (reflection > 0.5) {
                                 float height = max(0.0, world.y - floorY);
                                 world.y = floorY - height * 0.41;
