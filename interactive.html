@@ -172,8 +172,11 @@
     const u = Math.random();
     const h = band ? 0.037 + 0.928 * u : 0.017 + 0.977 * (1 - (1 - u) ** 0.69);
     const angle = band ? 5 * tau * u + grain() * 0.32 : Math.random() * tau;
-    const ripple = 1 + 0.07 * Math.sin(49 * h + angle * 2);
-    const radius = 3.18 * (1 - h) ** 0.96 * ripple * (band ? 1.03 + grain() * 0.13 : 0.28 + 0.78 * Math.random() ** 0.43);
+    const tier = 0.5 + 0.5 * Math.cos(tau * (h * 7.2 + 0.07 * Math.sin(angle * 3 + h * 11)));
+    const branch = tier ** 2.2;
+    const outline = 0.85 + branch * 0.23 + 0.045 * Math.sin(angle * 5 + h * 29);
+    const radius = 3.27 * (1 - h) ** 0.94 * outline *
+      (band ? 1.07 + grain() * 0.095 : 0.28 + 0.76 * Math.random() ** 0.39);
     const source = polar(angle, radius, -3.44 + h * 7.46 + grain() * (band ? 0.12 : 0.17));
     const azimuth = Math.random() * tau;
     const vertical = Math.random() * 2 - 1;
@@ -185,10 +188,10 @@
     const armAngle = index % 11 < 2 ? azimuth : (index % 3) * tau / 3 + armRadius * 1.08 + grain() * 0.55;
     const galaxy = polar(armAngle, armRadius, grain() * 0.35 + Math.sin(armAngle) * armRadius * 0.47);
     const intensity = Math.random();
-    return { source, cloud, orb, galaxy, band, intensity, phase: Math.random() * tau, size: intensity > 0.983 ? 2 : intensity > 0.82 ? 1 : 0 };
+    return { source, cloud, orb, galaxy, band, branch, intensity, phase: Math.random() * tau, size: intensity > 0.986 ? 2 : intensity > 0.87 ? 1 : 0 };
   });
 
-  const sky = Array.from({ length: compact ? 460 : 870 }, () => ({
+  const sky = Array.from({ length: compact ? 850 : 1650 }, () => ({
     x: Math.random(), y: Math.random(), phase: Math.random() * tau, light: Math.random(), radius: Math.random()
   }));
   const ground = Array.from({ length: compact ? 480 : 800 }, () => ({
@@ -214,9 +217,10 @@
   const bursts = [];
   function firework(x, y) {
     const color = sparkPalette[Math.floor(Math.random() * sparkPalette.length)];
-    const sparks = Array.from({ length: 53 }, (_, index) => {
-      const angle = index * tau / 53 + grain() * 0.55;
-      const speed = 31 + 118 * Math.random();
+    const extent = clamp(Math.min(width, height) * 0.31, 100, 270);
+    const sparks = Array.from({ length: 124 }, (_, index) => {
+      const angle = index * tau / 124 + grain() * 0.25;
+      const speed = extent * (index % 3 === 0 ? 0.46 + Math.random() * 0.38 : 1.06 + Math.random() * 0.49);
       return { vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, phase: Math.random() * tau };
     });
     if (bursts.length > 7) bursts.shift();
@@ -225,16 +229,23 @@
   function drawFireworks(time) {
     for (let i = bursts.length - 1; i >= 0; i--) {
       const burst = bursts[i], age = time - burst.start;
-      if (age > 1.65) { bursts.splice(i, 1); continue; }
-      const travel = (1 - Math.exp(-1.2 * age)) / 1.2;
-      const fade = Math.pow(1 - age / 1.65, 1.45);
-      if (age < 0.23) glowAt(burst.x, burst.y, 28 + age * 100, fade * 0.66);
-      ctx.fillStyle = burst.color;
+      if (age > 2.35) { bursts.splice(i, 1); continue; }
+      const travel = (1 - Math.exp(-0.91 * age)) / 0.91;
+      const fade = (1 - age / 2.35) ** 1.12;
+      if (age < 0.27) glowAt(burst.x, burst.y, 49 + age * 160, fade * 0.68);
+      ctx.strokeStyle = burst.color;
+      ctx.lineWidth = 1.15;
       for (const spark of burst.sparks) {
         ctx.globalAlpha = fade * (0.60 + 0.39 * Math.sin(spark.phase + age * 13));
         const x = burst.x + spark.vx * travel;
         const y = burst.y + spark.vy * travel + 39 * age * age;
-        ctx.fillRect(x, y, 1.6, 1.6);
+        const tail = Math.min(travel, 0.028 + fade * 0.040);
+        ctx.beginPath();
+        ctx.moveTo(x - spark.vx * tail, y - (spark.vy + age * 70) * tail);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.fillStyle = '#fff1fc';
+        ctx.fillRect(x - 0.7, y - 0.7, 1.6, 1.6);
       }
     }
   }
@@ -275,7 +286,29 @@
     circle(5.28, y, '#8cddffd0');
     ctx.shadowColor = '#bc79eb';
     circle(3.01, y, '#d5a7ffc7');
+    circle(2.38, y, '#ffa7de86');
+    circle(1.20, y, '#b9edff9a');
     ctx.shadowBlur = 0;
+    for (let petal = 0; petal < 6; petal++) {
+      const offset = petal * tau / 6 + time * 0.09;
+      ctx.beginPath();
+      for (let step = 0; step <= 32; step++) {
+        const angle = step * tau / 32;
+        const radial = 1.17 + 0.91 * Math.cos(angle);
+        const a = offset + 0.54 * Math.sin(angle);
+        const p = project(Math.cos(a) * radial, y + 0.015, Math.sin(a) * radial);
+        if (step) ctx.lineTo(p[0], p[1]);
+        else ctx.moveTo(p[0], p[1]);
+      }
+      ctx.strokeStyle = sparkPalette[petal % sparkPalette.length] + 'a6';
+      ctx.stroke();
+      const pin = project(Math.cos(offset) * 2.08, y + 0.05, Math.sin(offset) * 2.08);
+      glowAt(pin[0], pin[1], 11, 0.68);
+      ctx.globalAlpha = 1;
+    }
+    const center = project(0, y + 0.025, 0);
+    glowAt(center[0], center[1], focal * (0.98 + 0.12 * Math.sin(time * 1.8)), 0.55);
+    ctx.globalAlpha = 1;
     const marks = 30;
     for (let i = 0; i < marks; i++) {
       const a = tau * i / marks;
@@ -389,19 +422,25 @@
     ctx.fillStyle = style['background-color'];
     ctx.fillRect(0, 0, width, height);
     const wash = ctx.createRadialGradient(width * 0.5, height * 0.44, 0, width * 0.5, height * 0.44, Math.max(width, height) * 0.6);
-    wash.addColorStop(0, '#68346153');
-    wash.addColorStop(0.55, '#2811223f');
-    wash.addColorStop(1, '#12051100');
+    wash.addColorStop(0, '#66366e88');
+    wash.addColorStop(0.48, '#2d2859a2');
+    wash.addColorStop(1, '#10173857');
     ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, width, height);
+    const nebula = ctx.createRadialGradient(width * 0.16, height * 0.22, 0, width * 0.16, height * 0.22, Math.max(width, height) * 0.48);
+    nebula.addColorStop(0, '#23738950');
+    nebula.addColorStop(0.51, '#35476e25');
+    nebula.addColorStop(1, '#18264600');
+    ctx.fillStyle = nebula;
     ctx.fillRect(0, 0, width, height);
 
     for (const star of sky) {
-      const opacity = (0.08 + 0.30 * star.light) * (0.72 + 0.28 * Math.sin(time * 0.8 + star.phase));
+      const opacity = (0.13 + 0.60 * star.light) * (0.72 + 0.28 * Math.sin(time * 0.8 + star.phase));
       const x = star.x * width, y = star.y * height;
-      if (star.radius > 0.98) glowAt(x, y, 9, opacity);
+      if (star.radius > 0.978) glowAt(x, y, 14, opacity * 0.8);
       ctx.globalAlpha = opacity;
-      ctx.fillStyle = star.radius > 0.7 ? '#ffe1f5' : '#bb809e';
-      const side = 0.42 + star.radius * 1.27;
+      ctx.fillStyle = star.radius > 0.7 ? '#ffe8fb' : star.radius > 0.42 ? '#c2dcff' : '#cfa8e2';
+      const side = 0.52 + star.radius * 1.32;
       ctx.fillRect(x, y, side, side);
     }
     ctx.globalCompositeOperation = 'lighter';
@@ -415,7 +454,8 @@
       const q = project(x, y, z);
       if (q[0] < -12 || q[0] > width + 12 || q[1] < -12 || q[1] > height + 12) continue;
       const front = clamp(0.66 + (q[2] - 1) * 1.28, 0.39, 1);
-      const strength = (0.61 + 0.39 * p.intensity) * (0.75 + 0.25 * wiggle) * front;
+      const branchLight = 1 - blend[0] * (1 - p.branch) * (p.band ? 0.05 : 0.37);
+      const strength = (0.61 + 0.39 * p.intensity) * (0.75 + 0.25 * wiggle) * front * branchLight;
       const size = (0.65 + p.size * 0.49 + (p.band ? 0.27 : 0)) * q[2] * clamp(scale / 42, 0.8, 1.5);
       if (p.size > 0) glowAt(q[0], q[1], size * (p.size === 2 ? 8 : 4.6), strength * 0.57);
       ctx.globalAlpha = strength * (p.band ? 0.74 : 0.43);
