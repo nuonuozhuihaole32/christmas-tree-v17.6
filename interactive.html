@@ -166,18 +166,27 @@
   }
 
   const compact = matchMedia('(max-width: 650px)').matches;
-  const count = compact ? 7200 : 11900;
+  const count = compact ? 10600 : 18800;
   const particles = Array.from({ length: count }, (_, index) => {
-    const band = index % 6 === 0;
+    const heart = index % 17 === 0;
+    const band = !heart && index % 5 === 0;
     const u = Math.random();
-    const h = band ? 0.037 + 0.928 * u : 0.017 + 0.977 * (1 - (1 - u) ** 0.69);
-    const angle = band ? 5 * tau * u + grain() * 0.32 : Math.random() * tau;
-    const tier = 0.5 + 0.5 * Math.cos(tau * (h * 7.2 + 0.07 * Math.sin(angle * 3 + h * 11)));
-    const branch = tier ** 2.2;
-    const outline = 0.85 + branch * 0.23 + 0.045 * Math.sin(angle * 5 + h * 29);
-    const radius = 3.27 * (1 - h) ** 0.94 * outline *
-      (band ? 1.07 + grain() * 0.095 : 0.28 + 0.76 * Math.random() ** 0.39);
-    const source = polar(angle, radius, -3.44 + h * 7.46 + grain() * (band ? 0.12 : 0.17));
+    const h = band ? 0.025 + 0.90 * u : 0.012 + 0.974 * (1 - (1 - u) ** 0.68);
+    const angle = band ? 5 * tau * u + grain() * 0.14 : Math.random() * tau;
+    const tierPosition = h * 7.45 + 0.09 * Math.sin(angle * 3 + h * 19);
+    const tier = tierPosition - Math.floor(tierPosition);
+    const branch = Math.exp(-tier * 4.5);
+    const outer = 3.51 * (1 - h) ** 0.91;
+    const outline = 0.76 + branch * 0.30 + 0.043 * Math.sin(angle * 7 + h * 26);
+    const radius = outer * (band ? 0.96 + grain() * 0.06 : outline * (0.32 + 0.74 * Math.random() ** 0.36));
+    const source = polar(angle, radius, -3.29 + h * 7.42 + grain() * (band ? 0.085 : 0.22));
+    if (heart) {
+      const t = Math.random() * tau;
+      const fill = index % 3 === 0 ? Math.sqrt(Math.random()) : 0.90 + Math.random() * 0.10;
+      source[0] = 0.046 * 16 * Math.sin(t) ** 3 * fill + grain() * 0.08;
+      source[1] = 4.72 + 0.041 * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * fill + grain() * 0.075;
+      source[2] = grain() * (0.36 + 0.21 * (1 - fill));
+    }
     const azimuth = Math.random() * tau;
     const vertical = Math.random() * 2 - 1;
     const distance = 5.9 * (0.20 + 0.80 * Math.cbrt(Math.random()));
@@ -188,7 +197,7 @@
     const armAngle = index % 11 < 2 ? azimuth : (index % 3) * tau / 3 + armRadius * 1.08 + grain() * 0.55;
     const galaxy = polar(armAngle, armRadius, grain() * 0.35 + Math.sin(armAngle) * armRadius * 0.47);
     const intensity = Math.random();
-    return { source, cloud, orb, galaxy, band, branch, intensity, phase: Math.random() * tau, size: intensity > 0.986 ? 2 : intensity > 0.87 ? 1 : 0 };
+    return { source, cloud, orb, galaxy, heart, band, branch, intensity, phase: Math.random() * tau, size: intensity > 0.993 ? 2 : intensity > 0.93 ? 1 : 0 };
   });
 
   const sky = Array.from({ length: compact ? 850 : 1650 }, () => ({
@@ -249,53 +258,6 @@
     arrayReady = true;
   };
   arrayImage.src = 'teleportation-array.png';
-  const referenceTree = new Image();
-  const treeArtwork = document.createElement('canvas');
-  const treeArtworkContext = treeArtwork.getContext('2d');
-  let treeArtworkPixels = null;
-  let artworkColors = '';
-  referenceTree.onload = () => {
-    const { naturalWidth, naturalHeight } = referenceTree;
-    treeArtwork.height = Math.min(naturalHeight, 1000);
-    treeArtwork.width = Math.round(naturalWidth * treeArtwork.height / naturalHeight);
-    treeArtworkContext.drawImage(referenceTree, 0, 0, treeArtwork.width, treeArtwork.height);
-    treeArtworkPixels = treeArtworkContext.getImageData(0, 0, treeArtwork.width, treeArtwork.height);
-  };
-  referenceTree.src = 'reference-tree.png';
-
-  function updateTreeArtworkColors() {
-    const treeColor = style['tree-color'];
-    const ribbonColor = style['ribbon-color'];
-    const key = treeColor + ribbonColor;
-    if (key === artworkColors) return;
-    artworkColors = key;
-    if (treeColor === defaults['tree-color'] && ribbonColor === defaults['ribbon-color']) {
-      treeArtworkContext.putImageData(treeArtworkPixels, 0, 0);
-      return;
-    }
-    const tinted = treeArtworkContext.createImageData(treeArtworkPixels);
-    const source = treeArtworkPixels.data;
-    const tree = [1, 3, 5].map(i => Number.parseInt(treeColor.slice(i, i + 2), 16));
-    const ribbon = [1, 3, 5].map(i => Number.parseInt(ribbonColor.slice(i, i + 2), 16));
-    for (let i = 0; i < source.length; i += 4) {
-      if (!source[i + 3]) continue;
-      const level = Math.max(source[i], source[i + 1], source[i + 2]) / 255;
-      const highlight = clamp((level * source[i + 3] / 255 - 0.55) / 0.38, 0, 1);
-      for (let channel = 0; channel < 3; channel++) {
-        tinted.data[i + channel] = level * (tree[channel] + (ribbon[channel] - tree[channel]) * highlight);
-      }
-      tinted.data[i + 3] = source[i + 3];
-    }
-    treeArtworkContext.putImageData(tinted, 0, 0);
-  }
-  const ornaments = Array.from({ length: 36 }, (_, i) => {
-    const level = Math.floor(i / 6);
-    const angle = i * 2.39996 + level * 0.25;
-    const h = 0.14 + level * 0.132;
-    const radius = 3.39 * (1 - h) ** 0.94;
-    return { point: polar(angle, radius, -3.46 + h * 7.46), phase: angle, type: i % 4 };
-  });
-
   const pointerSparks = [];
   let trailAnchor = null;
   function addPointerSparks(x, y) {
@@ -557,61 +519,6 @@
     ctx.lineWidth = 2;
     ctx.strokeRect((width - w) / 2, (height - h) / 2, w, h);
   }
-  function drawOrnaments(time) {
-    const colors = ['#fff0bb', '#ffa5d8', '#a6e9ff', '#ead4ff'];
-    for (const ornament of ornaments) {
-      const [x, y, depth] = project(...ornament.point);
-      const light = blend[0] * clamp(0.68 + (depth - 1) * 4, 0.18, 1) *
-        (0.83 + 0.17 * Math.sin(time * 2.25 + ornament.phase));
-      const size = clamp(focal * 0.12, 2.3, 8) * depth;
-      const color = colors[ornament.type];
-      glowAt(x, y, size * 4, light * 0.58);
-      if (ornament.type === 0 || ornament.type === 3) {
-        twinkle(x, y, size, color, light);
-        continue;
-      }
-      ctx.globalAlpha = light;
-      ctx.fillStyle = color;
-      ctx.fillRect(x - size * 0.13, y - size * 0.81, size * 0.26, size * 0.4);
-      ctx.beginPath();
-      ctx.arc(x, y, size * 0.52, 0, tau);
-      ctx.fill();
-      ctx.fillStyle = '#fff8fd';
-      ctx.beginPath();
-      ctx.arc(x - size * 0.15, y - size * 0.14, size * 0.16, 0, tau);
-      ctx.fill();
-    }
-  }
-
-  function drawReferenceTree(time, opacity) {
-    updateTreeArtworkColors();
-    const top = project(0, 4.55, 0)[1];
-    const base = project(0, -3.53, 0)[1];
-    const size = (base - top) * 1.13;
-    const treeWidth = size * treeArtwork.width / treeArtwork.height;
-    ctx.globalAlpha = opacity * (0.93 + 0.06 * Math.sin(time * 2.1));
-    ctx.drawImage(treeArtwork, width / 2 - treeWidth / 2, top - size * 0.05, treeWidth, size);
-  }
-
-  function drawStar(time) {
-    const alpha = 0.74 + 0.19 * Math.cos(time * 2.15);
-    const p = project(0, 4.29, 0);
-    const x = p[0], y = p[1], size = clamp(focal * 0.82, 19, 58);
-    glowAt(x, y, size * 1.9, alpha * blend[0]);
-    ctx.globalAlpha = alpha * blend[0];
-    ctx.fillStyle = '#fff8fd';
-    ctx.beginPath();
-    for (let j = 0; j < 8; j++) {
-      const angle = -Math.PI / 2 + j * Math.PI / 4;
-      const radius = (j % 2 === 0 ? 0.34 : 0.075) * size;
-      const px = x + Math.cos(angle) * radius;
-      const py = y + Math.sin(angle) * radius;
-      if (j) ctx.lineTo(px, py); else ctx.moveTo(px, py);
-    }
-    ctx.closePath();
-    ctx.fill();
-  }
-
   let lastTime = 0;
   function draw(now) {
     const time = now / 1000;
@@ -623,6 +530,9 @@
     cosine = Math.cos(yaw); sine = Math.sin(yaw);
     pitchCos = Math.cos(pitch); pitchSin = Math.sin(pitch);
     focal = scale * zoom;
+    // Let the heart turn gently without disappearing into a narrow edge-on profile.
+    const heartTurn = 0.55 * sine - yaw;
+    const heartCos = Math.cos(heartTurn), heartSin = Math.sin(heartTurn);
 
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
@@ -654,28 +564,25 @@
     drawReflection(time);
     if (arrayReady) drawTeleportationArray(time);
     else drawGround(time);
-    const artworkOpacity = treeArtworkPixels ? clamp((blend[0] - 0.16) / 0.81, 0, 1) : 0;
     for (const p of particles) {
       const wiggle = Math.sin(time * 1.3 + p.phase);
-      const x = p.source[0] * blend[0] + p.cloud[0] * blend[1] + p.orb[0] * blend[2] + p.galaxy[0] * blend[3] + wiggle * 0.047;
+      const sourceX = p.heart ? p.source[0] * heartCos - p.source[2] * heartSin : p.source[0];
+      const sourceZ = p.heart ? p.source[0] * heartSin + p.source[2] * heartCos : p.source[2];
+      const x = sourceX * blend[0] + p.cloud[0] * blend[1] + p.orb[0] * blend[2] + p.galaxy[0] * blend[3] + wiggle * 0.047;
       const y = p.source[1] * blend[0] + p.cloud[1] * blend[1] + p.orb[1] * blend[2] + p.galaxy[1] * blend[3] + wiggle * 0.055;
-      const z = p.source[2] * blend[0] + p.cloud[2] * blend[1] + p.orb[2] * blend[2] + p.galaxy[2] * blend[3];
+      const z = sourceZ * blend[0] + p.cloud[2] * blend[1] + p.orb[2] * blend[2] + p.galaxy[2] * blend[3];
       const q = project(x, y, z);
       if (q[0] < -12 || q[0] > width + 12 || q[1] < -12 || q[1] > height + 12) continue;
       const front = clamp(0.66 + (q[2] - 1) * 1.28, 0.39, 1);
-      const branchLight = 1 - blend[0] * (1 - p.branch) * (p.band ? 0.05 : 0.37);
-      const strength = (0.61 + 0.39 * p.intensity) * (0.75 + 0.25 * wiggle) * front * branchLight * (1 - 0.95 * artworkOpacity);
-      const size = (0.65 + p.size * 0.49 + (p.band ? 0.27 : 0)) * q[2] * clamp(scale / 42, 0.8, 1.5);
+      const branchLight = p.heart || p.band ? 1 : 1 - blend[0] * (1 - p.branch) * 0.41;
+      const pulse = p.heart ? 0.88 + 0.12 * Math.sin(time * 2.4) : 0.76 + 0.24 * wiggle;
+      const strength = (0.61 + 0.39 * p.intensity) * pulse * front * branchLight;
+      const size = (0.65 + p.size * 0.49 + (p.band || p.heart ? 0.34 : 0)) * q[2] * clamp(scale / 42, 0.8, 1.5);
       if (p.size > 0) glowAt(q[0], q[1], size * (p.size === 2 ? 8 : 4.6), strength * 0.57);
-      ctx.globalAlpha = strength * (p.band ? 0.74 : 0.43);
+      ctx.globalAlpha = strength * (p.band || p.heart ? 0.95 : 0.59);
       ctx.fillStyle = blend[3] > 0.55 && p.intensity > 0.62 ? sparkPalette[Math.floor(p.intensity * 10) % sparkPalette.length]
-        : p.band || p.intensity > 0.85 ? style['ribbon-color'] : style['tree-color'];
+        : p.band || p.heart || p.intensity > 0.75 ? style['ribbon-color'] : style['tree-color'];
       ctx.fillRect(q[0], q[1], size, size);
-    }
-    if (artworkOpacity > 0) drawReferenceTree(time, artworkOpacity);
-    if (!treeArtworkPixels && blend[0] > 0.02) {
-      drawOrnaments(time);
-      drawStar(time);
     }
     if (blend[2] + blend[3] > 0.02) {
       const p = project(0, 0, 0);
@@ -710,7 +617,7 @@
     if (!drag.moved) {
       const x = event.clientX, y = event.clientY;
       const photo = mode === 'tree' ? null : photoAt(x, y);
-      const upper = project(0, 4.3, 0)[1];
+      const upper = project(0, 5.25, 0)[1];
       const lower = project(0, -3.44, 0)[1];
       const bodyWidth = focal * (0.4 + 3.05 * clamp((y - upper) / Math.max(1, lower - upper), 0, 1));
       if (focusedPhoto) focusedPhoto = null;
